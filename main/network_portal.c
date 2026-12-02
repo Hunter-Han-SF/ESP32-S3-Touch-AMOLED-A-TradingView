@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "cJSON.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
@@ -18,6 +19,20 @@ static int pair_failures;
 static int64_t next_pair;
 /* Handlers run serially on one HTTPD task. Keep large snapshots off its TLS lookup stack. */
 static dash_config_t snapshot;
+/* Only the HTTPD task owns the handoff. The public attempt identifies this
+ * connection. Its separate one-time ticket never goes in a request URL. */
+static struct {
+    char attempt[17], receipt[17], ticket[33], origin[32];
+    int64_t expires_us;
+} handoff;
+
+static bool handoff_active(void)
+{
+    if (!handoff.ticket[0]) return false;
+    if (esp_timer_get_time() < handoff.expires_us) return true;
+    network_wipe(&handoff, sizeof(handoff));
+    return false;
+}
 
 static uint32_t ipv4(const struct sockaddr_storage *addr)
 {
@@ -35,8 +50,8 @@ static uint32_t ipv4(const struct sockaddr_storage *addr)
     return 0;
 }
 
-/* Accept only a numeric device Host and a directly attached IPv4 peer. This also
- * prevents a browser origin under someone else's DNS name from reading the API. */
+/* Accept only the local interface's IP or our own station hostname, with a
+ * directly attached IPv4 peer. Other browser origins cannot alias this API. */
 static esp_netif_t *local_interface(httpd_req_t *req)
 {
     struct sockaddr_storage addr;
@@ -47,11 +62,13 @@ static esp_netif_t *local_interface(httpd_req_t *req)
     len = sizeof(addr);
     if (getpeername(fd, (struct sockaddr *)&addr, &len)) return NULL;
     uint32_t peer = ipv4(&addr);
-    char host[32];
+    char host[64];
     if (!local || !peer || httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return NULL;
     char *port = strchr(host, ':');
     if (port && strcmp(port, ":80")) return NULL;
     if (port) *port = 0;
+    size_t len_host = strlen(host);
+    if (len_host && host[len_host - 1] == '.') host[len_host - 1] = 0;
     esp_netif_t *nets[] = {station, access_point};
     for (unsigned i = 0; i < 2; ++i) {
         esp_netif_ip_info_t info;
@@ -59,7 +76,7 @@ static esp_netif_t *local_interface(httpd_req_t *req)
             info.ip.addr != local || !info.netmask.addr || ((peer ^ local) & info.netmask.addr)) continue;
         char expected[16];
         snprintf(expected, sizeof(expected), IPSTR, IP2STR(&info.ip));
-        if (!strcmp(host, expected)) return nets[i];
+        if (!strcmp(host, expected) || (nets[i] == station && host[0] && !strcasecmp(host, network_lan_host()))) return nets[i];
     }
     return NULL;
 }
@@ -307,8 +324,10 @@ static esp_err_t send_network(httpd_req_t *req, bool on_ap)
     cJSON *obj = cJSON_CreateObject(), *names = cJSON_AddArrayToObject(obj, "networks");
     bool ok = names && cJSON_AddStringToObject(obj, "sta", link.sta_ip) &&
               cJSON_AddStringToObject(obj, "ap", link.ap_ip) && cJSON_AddBoolToObject(obj, "on_ap", on_ap) &&
+              cJSON_AddBoolToObject(obj, "wifi_configured", link.wifi_configured) &&
               cJSON_AddStringToObject(obj, "result", link.result) && cJSON_AddStringToObject(obj, "link", link.link) &&
-              cJSON_AddBoolToObject(obj, "scanning", link.scanning);
+              cJSON_AddStringToObject(obj, "lan_host", network_lan_host()) &&
+              cJSON_AddStringToObject(obj, "scan_state", link.scan_state) && cJSON_AddBoolToObject(obj, "scanning", link.scanning);
     for (unsigned i = 0; ok && i < link.count; ++i) {
         if (!utf8_label(link.networks[i], 32)) continue;
         cJSON *name = cJSON_CreateString(link.networks[i]);
@@ -353,22 +372,155 @@ static esp_err_t preview(httpd_req_t *req, cJSON *body)
     return send_json(req, obj);
 }
 
+static esp_err_t search(httpd_req_t *req, cJSON *body)
+{
+    static dash_search_result_t candidates; /* Keep HTTPS and response data off the same task stack. */
+    network_status_t net;
+    dash_network_status(&net);
+    dash_search_status_t result = dash_lookup_search(string(body, "q"), net.online, &candidates);
+    if (result == DASH_SEARCH_INVALID) return error(req, "400 Bad Request", "请输入证券名称、拼音或六位代码");
+    if (result == DASH_SEARCH_UNAVAILABLE) return error(req, "503 Service Unavailable", "证券搜索暂不可用，可稍后重试或手动添加");
+    cJSON *out = cJSON_CreateObject(), *items = cJSON_AddArrayToObject(out, "items");
+    bool ok = items && cJSON_AddStringToObject(out, "source", result == DASH_SEARCH_LOCAL ? "local" : "online");
+    for (size_t i = 0; ok && i < candidates.count; ++i) {
+        const security_t *s = &candidates.items[i];
+        cJSON *row = cJSON_CreateObject();
+        ok = row && cJSON_AddStringToObject(row, "symbol", s->symbol) && cJSON_AddStringToObject(row, "name", s->name) &&
+             cJSON_AddNumberToObject(row, "kind", s->kind) && cJSON_AddItemToArray(items, row);
+        if (!ok) cJSON_Delete(row);
+    }
+    if (!ok) { cJSON_Delete(out); out = NULL; }
+    return send_json(req, out);
+}
+
+static esp_err_t send_token(httpd_req_t *req)
+{
+    cJSON *out = cJSON_CreateObject();
+    if (!cJSON_AddStringToObject(out, "token", bearer)) { cJSON_Delete(out); out = NULL; }
+    return send_json(req, out);
+}
+
+static bool handoff_saved(portal_network_t *link)
+{
+    network_public_status(link);
+    return handoff_active() && link->wifi_configured && link->sta_ip[0] && !strcmp(link->result, "saved");
+}
+
+static esp_err_t handoff_status(httpd_req_t *req, esp_netif_t *net)
+{
+    /* A phone may poll the former AP address just after changing networks.
+     * This receipt can only read or acknowledge this attempt, never manage the board. */
+    char value[sizeof(handoff.receipt)] = "";
+    if (net != access_point || !handoff_active() ||
+        httpd_req_get_hdr_value_str(req, "X-Handoff-Receipt", value, sizeof(value)) != ESP_OK ||
+        !equal_secret(value, handoff.receipt, sizeof(handoff.receipt) - 1))
+        return error(req, "403 Forbidden", "本次配网回执无效或已过期");
+    portal_network_t link;
+    network_public_status(&link);
+    cJSON *out = cJSON_CreateObject();
+    if (!cJSON_AddBoolToObject(out, "on_ap", true) || !cJSON_AddStringToObject(out, "attempt", handoff.attempt) ||
+        !cJSON_AddStringToObject(out, "result", link.result) ||
+        !cJSON_AddStringToObject(out, "sta", !strcmp(link.result, "saved") ? link.sta_ip : "")) {
+        cJSON_Delete(out); out = NULL;
+    }
+    return send_json(req, out);
+}
+
+static esp_err_t handoff_probe(httpd_req_t *req, esp_netif_t *net)
+{
+    if (net != station) return error(req, "403 Forbidden", "请先将手机连回路由器");
+    if (handoff_active()) {
+        char origin[sizeof(handoff.origin)] = "";
+        bool has_origin = httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) == ESP_OK;
+        if ((has_origin || req->method == HTTP_OPTIONS) && strcmp(origin, handoff.origin))
+            return error(req, "403 Forbidden", "仅限本设备配网页确认连接");
+        /* Only this credential-free status probe is readable from the AP origin. */
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", handoff.origin);
+        if (req->method == HTTP_OPTIONS) {
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, OPTIONS");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Private-Network", "true");
+            httpd_resp_set_status(req, "204 No Content");
+            return httpd_resp_sendstr(req, "");
+        }
+    } else if (req->method == HTTP_OPTIONS) return error(req, "403 Forbidden", "连接交接已过期");
+    portal_network_t link;
+    bool ready = handoff_saved(&link) && !link.ap_ip[0];
+    cJSON *out = cJSON_CreateObject();
+    if (!cJSON_AddBoolToObject(out, "ready", ready) || (ready &&
+        (!cJSON_AddStringToObject(out, "attempt", handoff.attempt) || !cJSON_AddStringToObject(out, "address", link.sta_ip)))) {
+        cJSON_Delete(out); out = NULL;
+    }
+    return send_json(req, out);
+}
+
+static esp_err_t accept_wifi(httpd_req_t *req, cJSON *body)
+{
+    bool transfer = cJSON_IsTrue(item(body, "handoff"));
+    const char *pw = string(body, "password");
+    esp_err_t result = network_prepare_wifi(string(body, "ssid"), pw);
+    if (pw) network_wipe(item(body, "password")->valuestring, strlen(pw));
+    if (result == ESP_ERR_INVALID_ARG) return error(req, "400 Bad Request", "请检查网络名称和密码长度");
+    if (result != ESP_OK) return error(req, "409 Conflict", "设备忙，请稍后重试");
+    network_wipe(&handoff, sizeof(handoff));
+    esp_netif_ip_info_t ap;
+    if (transfer && (esp_netif_get_ip_info(access_point, &ap) != ESP_OK || !ap.ip.addr)) {
+        network_finish_wifi_request(false);
+        return error(req, "503 Service Unavailable", "热点地址暂不可用，请重试");
+    }
+    cJSON *reply = cJSON_CreateObject();
+    bool ok = cJSON_AddStringToObject(reply, "result", "testing") != NULL;
+    if (transfer) {
+        network_random_string(handoff.attempt, sizeof(handoff.attempt) - 1);
+        network_random_string(handoff.receipt, sizeof(handoff.receipt) - 1);
+        network_random_string(handoff.ticket, sizeof(handoff.ticket) - 1);
+        snprintf(handoff.origin, sizeof(handoff.origin), "http://" IPSTR, IP2STR(&ap.ip));
+        handoff.expires_us = esp_timer_get_time() + 300000000LL;
+        ok = ok && cJSON_AddStringToObject(reply, "lan_host", network_lan_host()) &&
+             cJSON_AddStringToObject(reply, "attempt", handoff.attempt) && cJSON_AddStringToObject(reply, "receipt", handoff.receipt) &&
+             cJSON_AddStringToObject(reply, "ticket", handoff.ticket);
+    }
+    if (!ok) { cJSON_Delete(reply); reply = NULL; }
+    httpd_resp_set_status(req, "202 Accepted");
+    esp_err_t err = send_json(req, reply);
+    if (err != ESP_OK) network_wipe(&handoff, sizeof(handoff));
+    if (transfer) network_finish_handoff_request(err == ESP_OK);
+    else network_finish_wifi_request(err == ESP_OK);
+    return err;
+}
+
+static esp_err_t confirm_handoff(httpd_req_t *req, cJSON *body, esp_netif_t *net, bool redeem)
+{
+    portal_network_t link;
+    if (!handoff_saved(&link)) return error(req, "409 Conflict", "尚未完成本次连接，或交接已过期");
+    const char *claim = string(body, redeem ? "ticket" : "receipt");
+    if (redeem) {
+        if (net != station || link.ap_ip[0] || !claim || !equal_secret(claim, handoff.ticket, sizeof(handoff.ticket) - 1))
+            return error(req, "403 Forbidden", "请在同一局域网使用屏上配对码");
+        network_wipe(&handoff, sizeof(handoff));
+        return send_token(req);
+    }
+    if (net != access_point || !claim || !equal_secret(claim, handoff.receipt, sizeof(handoff.receipt) - 1))
+        return error(req, "403 Forbidden", "连接回执无效");
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(req, "{}");
+    if (err == ESP_OK) network_handoff_ack();
+    return err;
+}
+
 static esp_err_t pair(httpd_req_t *req, cJSON *body)
 {
     if (esp_timer_get_time() < next_pair) return error(req, "429 Too Many Requests", "尝试太频繁，请稍后再试");
     network_status_t status;
     dash_network_status(&status);
     const char *code = string(body, "code");
-    bool match = code && equal_secret(code, status.pairing_code, 8);
+    bool match = code && equal_secret(code, status.pairing_code, sizeof(status.pairing_code) - 1);
     network_wipe(&status, sizeof(status));
     if (!match) {
         if (++pair_failures >= 5) { next_pair = esp_timer_get_time() + 30000000; pair_failures = 0; }
         return error(req, "403 Forbidden", "配对码有误，请查看设备屏幕");
     }
     pair_failures = 0;
-    cJSON *out = cJSON_CreateObject();
-    if (!cJSON_AddStringToObject(out, "token", bearer)) { cJSON_Delete(out); out = NULL; }
-    return send_json(req, out);
+    return send_token(req);
 }
 
 static esp_err_t handle(httpd_req_t *req)
@@ -380,12 +532,18 @@ static esp_err_t handle(httpd_req_t *req)
     if (!net) return error(req, "403 Forbidden", "请在设备所在的局域网内打开屏幕上的 IP 地址");
     if (strchr(req->uri, '?')) return error(req, "400 Bad Request", "请使用不带查询参数的设备地址");
     if (!strcmp(req->uri, "/")) {
-        httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        const char *policy = net == access_point ?
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' http://*/api/handoff-ready; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" :
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+        httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
         httpd_resp_set_type(req, "text/html; charset=utf-8");
         return httpd_resp_sendstr(req, portal_html);
     }
-    bool pairing = !strcmp(req->uri, "/api/pair");
-    if (!pairing && !authorized(req)) return error(req, "401 Unauthorized", "请先输入屏幕上的配对码");
+    if (!strcmp(req->uri, "/api/handoff-ready")) return handoff_probe(req, net);
+    if (!strcmp(req->uri, "/api/handoff-status")) return handoff_status(req, net);
+    bool pairing = !strcmp(req->uri, "/api/pair"), redeem = !strcmp(req->uri, "/api/handoff");
+    bool ack = !strcmp(req->uri, "/api/handoff-ack");
+    if (!pairing && !redeem && !ack && !authorized(req)) return error(req, "401 Unauthorized", "请先输入屏幕上的配对码");
     if (req->method == HTTP_GET) {
         if (!strcmp(req->uri, "/api/link")) return send_network(req, net == access_point);
         dash_config_get(&snapshot);
@@ -398,6 +556,9 @@ static esp_err_t handle(httpd_req_t *req)
     if (!body) return ESP_FAIL;
     esp_err_t err;
     if (pairing) err = pair(req, body);
+    else if (redeem || ack) err = confirm_handoff(req, body, net, redeem);
+    else if (wifi) err = accept_wifi(req, body);
+    else if (!strcmp(req->uri, "/api/search")) err = search(req, body);
     else if (config) err = save_config(req, body);
     else if (calendar) {
         cJSON *year = item(body, "year");
@@ -411,16 +572,11 @@ static esp_err_t handle(httpd_req_t *req)
     else if (!strcmp(req->uri, "/api/preview")) err = preview(req, body);
     else {
         esp_err_t result = ESP_OK;
-        if (wifi) {
-            const char *ssid = string(body, "ssid"), *pw = string(body, "password");
-            result = ssid && pw ? network_try_wifi(ssid, pw) : ESP_ERR_INVALID_ARG;
-            if (pw) network_wipe(item(body, "password")->valuestring, strlen(pw));
-        } else if (!strcmp(req->uri, "/api/setup")) dash_network_setup();
+        if (!strcmp(req->uri, "/api/setup")) dash_network_setup();
         else result = network_request_scan();
         httpd_resp_set_type(req, "application/json");
         if (result == ESP_OK) err = httpd_resp_sendstr(req, "{}");
-        else if (result == ESP_ERR_INVALID_ARG) err = error(req, "400 Bad Request", "请检查网络名称和密码长度");
-        else err = error(req, "409 Conflict", "设备忙，请稍后重试");
+        else err = error(req, "409 Conflict", "设备正在连接或搜索，请稍后重试");
     }
     cJSON_Delete(body);
     return err;
@@ -429,17 +585,14 @@ static esp_err_t handle(httpd_req_t *req)
 esp_err_t network_portal_start(esp_netif_t *sta, esp_netif_t *ap)
 {
     station = sta; access_point = ap;
+    network_wipe(&handoff, sizeof(handoff));
     network_random_string(bearer, sizeof(bearer) - 1);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 10240;
-    config.max_uri_handlers = 10;
     config.max_req_hdr_len = 1536;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 3;
     config.send_wait_timeout = 3;
-    httpd_handle_t server;
-    esp_err_t err = httpd_start(&server, &config);
-    if (err != ESP_OK) return err;
     static const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/pair", .method = HTTP_POST, .handler = handle},
@@ -451,7 +604,17 @@ esp_err_t network_portal_start(esp_netif_t *sta, esp_netif_t *ap)
         {.uri = "/api/scan", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/preview", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/calendar", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/search", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/handoff-ready", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/handoff-ready", .method = HTTP_OPTIONS, .handler = handle},
+        {.uri = "/api/handoff-status", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/handoff-ack", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/handoff", .method = HTTP_POST, .handler = handle},
     };
+    config.max_uri_handlers = sizeof(routes) / sizeof(routes[0]);
+    httpd_handle_t server;
+    esp_err_t err = httpd_start(&server, &config);
+    if (err != ESP_OK) return err;
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); ++i) {
         err = httpd_register_uri_handler(server, &routes[i]);
         if (err != ESP_OK) { httpd_stop(server); return err; }

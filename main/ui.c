@@ -1,5 +1,6 @@
 #include "dashboard.h"
 #include "board.h"
+#include "board_display.h"
 #include "ui_chart.h"
 
 #include <math.h>
@@ -31,13 +32,17 @@ enum { WIDTH = 424, BG = 0, CARD = 0x141419, SELECT = 0x302b1a, FG = 0xf2f2f4,
 static const char *const pages[] = {"时钟", "大盘", "自选", "设置", "证券详情"};
 static const char *const periods[] = {"分时", "日K", "周K", "月K"};
 static const char *const edges[] = {"按键在上", "按键在左", "按键在右", "按键在下"};
-static const char *const modes[] = {"固定方向", "随摆放旋转", "换边选页"};
+static const struct { const char *name, *help; } modes[] = {
+    [MODE_FIXED] = {"固定方向", "选好屏幕方向后，怎么摆都不变。"},
+    [MODE_ROTATE] = {"随摆放旋转", "转动设备，画面跟着转，页面不变。"},
+    [MODE_EDGE_PAGES] = {"换边选页", "换边摆放，就打开那一边设好的页面。"},
+};
 static const char *const sources[] = {"自动切换", "腾讯", "新浪"};
 static const char *const kinds[] = {"股票", "指数", "ETF", "转债"};
 static const char *const weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
 
 typedef enum { M_NONE, M_PAIR, M_MODE, M_EDGE, M_CONFIRM, M_MAP_TOP, M_MAP_LEFT,
-    M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_SORT, M_TEST } menu_t;
+    M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_SORT, M_TEST, M_FIRST_SETUP } menu_t;
 typedef enum { A_NONE, A_BACK, A_REFRESH, A_SETUP, A_MARKET, A_PAIR, A_CHART,
     A_NAV = 10, A_INDEX = 20, A_PERIOD = 30, A_MENU = 40, A_CHOICE = 70, A_STOCK = 100, A_TARGET = 130 } action_t;
 typedef enum { TOUCH_TAP, TOUCH_VERTICAL, TOUCH_HORIZONTAL, TOUCH_PROBE, TOUCH_CANCEL } gesture_t;
@@ -67,8 +72,8 @@ typedef struct {
     chart_period_t period;
     security_t selected;
     key_edge_t edge, pending_edge, preview_from;
-    bool awake, touched, block_touch, pending, may_map, seen_ap, auto_home;
-    bool refresh_due, scroll_restore, wake_edge, edge_touched;
+    bool awake, touched, block_touch, pending, may_map, auto_home;
+    bool refresh_due, scroll_restore, wake_edge, edge_touched, first_wifi_notice;
     uint32_t active_tick, release_tick, refresh_tick, preview_tick, message_tick;
     int scroll[5], menu_scroll, start_scroll, target, tap_action;
     lv_point_t down;
@@ -239,7 +244,8 @@ static void notify(const char *msg)
 
 static void subscription(void)
 {
-    dash_data_view(u->page, u->page == PAGE_DETAIL ? &u->selected : NULL, u->period, u->awake);
+    dash_data_view(u->page, u->page == PAGE_DETAIL ? &u->selected : NULL, u->period,
+                   u->awake && u->menu != M_FIRST_SETUP);
 }
 
 static void screen_power(void)
@@ -265,6 +271,7 @@ static page_t initial_page(void)
 static void render_page(void);
 static void refresh_visible(void);
 static void apply_layout(void);
+static void sync_config(void);
 
 static void remember_scroll(void)
 {
@@ -555,6 +562,13 @@ static const int refresh_options[] = {5, 10, 30};
 static const int bright_options[] = {12, 35, 65, 85, 100};
 static const int sleep_options[] = {30, 60, 120, 300, 600, 0};
 
+static bool mode_allows_menu(menu_t m, orientation_mode_t mode)
+{
+    if (m == M_EDGE || m == M_CONFIRM) return mode == MODE_FIXED;
+    if (m >= M_MAP_TOP && m <= M_MAP_RIGHT) return mode == MODE_EDGE_PAGES;
+    return true;
+}
+
 static int setting_value(menu_t m, const dash_config_t *cfg)
 {
     switch (m) {
@@ -576,7 +590,7 @@ static void option_text(char *out, size_t cap, menu_t m, int v)
 {
     const char *s = "";
     switch (m) {
-    case M_MODE: s = modes[v]; break;
+    case M_MODE: s = modes[v].name; break;
     case M_EDGE: s = edges[v]; break;
     case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: s = pages[v]; break;
     case M_SOURCE: s = sources[v]; break;
@@ -615,7 +629,7 @@ static void settings_page(void)
     widgets_t *w = &u->w;
     int y = 0;
     for (menu_t m = M_PAIR; m <= M_TEST; ++m) {
-        if (m == M_CONFIRM) continue;
+        if (m == M_CONFIRM || !mode_allows_menu(m, u->cfg.mode)) continue;
         lv_obj_t *p = box(w->body, 0, y, WIDTH, 54, CARD, m == M_PAIR ? A_PAIR : A_MENU + m);
         label(p, 12, 13, 192, menu_names[m], FG);
         w->options[m] = label(p, 168, 13, 243, "", GOLD);
@@ -638,41 +652,62 @@ static void settings_page(void)
 static void pairing_page(void)
 {
     widgets_t *w = &u->w;
-    w->netline = label(w->body, 6, 2, 412, "", GOLD);
-    w->ap = label(w->body, 6, 32, 412, "", FG);
-    lv_obj_set_height(w->ap, 58);
-    w->address = label(w->body, 6, 93, 412, "", FG);
-    w->code = label(w->body, 6, 123, 412, "", GOLD);
+    bool first = u->menu == M_FIRST_SETUP;
+    if (first) {
+        label(w->body, 6, 12, 412, "免密码热点", GRAY);
+        w->ap = label(w->body, 6, 44, 412, "", FG);
+        label(w->body, 6, 102, 412, "管理网址", GRAY);
+        w->address = label(w->body, 6, 134, 412, "", FG);
+        label(w->body, 184, 218, 228, "配对码", GRAY);
+        w->code = label(w->body, 182, 251, 230, "", GOLD);
+        numeric(w->code, BIG);
+    } else {
+        w->netline = label(w->body, 6, 2, 412, "", GOLD);
+        w->ap = label(w->body, 6, 32, 412, "", FG);
+        w->address = label(w->body, 6, 93, 412, "", FG);
+        w->code = label(w->body, 6, 123, 412, "", GOLD);
+        label(w->body, 157, 167, 263, "手机浏览器打开上方地址", GRAY);
+        label(w->body, 157, 207, 263, "输入配对码管理自选", GRAY);
+        button(w->body, 157, 251, 254, 50, "开启配网热点", A_SETUP, false);
+        button(w->body, 6, 316, 405, 49, "返回看板", A_BACK, false);
+    }
 #if LV_USE_QRCODE
     w->qr = lv_qrcode_create(w->body);
     lv_qrcode_set_size(w->qr, 142);
     lv_qrcode_set_light_color(w->qr, lv_color_white());
     lv_qrcode_set_dark_color(w->qr, lv_color_black());
     lv_qrcode_set_quiet_zone(w->qr, true);
-    lv_obj_set_pos(w->qr, 6, 161);
+    lv_obj_set_pos(w->qr, 6, first ? 204 : 161);
     visible(w->qr, false);
 #endif
-    label(w->body, 157, 167, 263, "手机浏览器打开上方地址", GRAY);
-    label(w->body, 157, 207, 263, "输入配对码管理自选", GRAY);
-    button(w->body, 157, 251, 254, 50, "开启配网热点", A_SETUP, false);
-    button(w->body, 6, 316, 405, 49, "返回看板", A_BACK, false);
 }
 
 static void pairing_update(void)
 {
     widgets_t *w = &u->w;
     network_status_t *n = &u->net;
-    if (n->online) text(w->netline, "已联网 · 手机连接同一局域网");
-    else if (n->setup_ap) text(w->netline, "首次配网 · 手机连接设备热点");
-    else text(w->netline, "等待网络 · 可重新配网");
-    if (n->setup_ap) print(w->ap, "热点 %s\n接入码 %s", n->ap_ssid, n->ap_password);
-    else if (n->online) text(w->ap, "同一网络内扫码或手动打开地址");
-    else text(w->ap, "开启热点后选择 2.4 GHz Wi-Fi");
+    bool first = u->menu == M_FIRST_SETUP;
+    const char *code = n->pairing_code[0] ? n->pairing_code : "—";
+    if (first) {
+        text(w->ap, n->ap_ssid[0] ? n->ap_ssid : "—");
+        text(w->code, code);
+    } else {
+        if (n->setup_ap) {
+            text(w->netline, "配网热点已开启");
+            print(w->ap, "免密码热点 %s", n->ap_ssid);
+        } else if (n->online) {
+            text(w->netline, "已联网 · 手机连接同一局域网");
+            text(w->ap, "同一网络内扫码或手动打开地址");
+        } else {
+            text(w->netline, "等待网络 · 可重新配网");
+            text(w->ap, "开启热点后选择 2.4 GHz Wi-Fi");
+        }
+        print(w->code, "配对码  %s", code);
+    }
     char url[64] = "";
-    if ((n->online || n->setup_ap) && n->address[0] && strcmp(n->address, "0.0.0.0"))
+    if ((first || n->online || n->setup_ap) && n->address[0] && strcmp(n->address, "0.0.0.0"))
         snprintf(url, sizeof(url), "http://%s/", n->address);
     text(w->address, url[0] ? url : "正在获取本地地址");
-    print(w->code, "配对码  %s", n->pairing_code[0] ? n->pairing_code : "—");
 #if LV_USE_QRCODE
     if (strcmp(w->qr_value, url)) {
         bool ok = url[0] && lv_qrcode_update(w->qr, url, strlen(url)) == LV_RESULT_OK;
@@ -685,6 +720,19 @@ static void pairing_update(void)
 static void menu_page(void)
 {
     if (u->menu == M_PAIR) { pairing_page(); return; }
+    if (u->menu == M_MODE) {
+        for (int i = 0; i < option_count(M_MODE); ++i) {
+            bool selected = i == (int)u->cfg.mode;
+            lv_obj_t *row = box(u->w.body, 0, 110 * i, WIDTH, 100, selected ? SELECT : CARD, A_CHOICE + i);
+            label(row, 16, 15, WIDTH - 112, modes[i].name, selected ? GOLD : FG);
+            label(row, 16, 55, WIDTH - 32, modes[i].help, GRAY);
+            if (selected) {
+                lv_obj_t *mark = label(row, WIDTH - 88, 15, 72, "已选", GOLD);
+                lv_obj_set_style_text_align(mark, LV_TEXT_ALIGN_RIGHT, 0);
+            }
+        }
+        return;
+    }
     if (u->menu == M_TEST) {
         u->w.test_status = label(u->frame, 28, 139, WIDTH, "", GRAY);
         lv_obj_set_style_text_align(u->w.test_status, LV_TEXT_ALIGN_CENTER, 0);
@@ -718,10 +766,15 @@ static bool save_option(menu_t m, int val)
     esp_err_t err = ESP_ERR_INVALID_STATE;
     for (int i = 0; i < 3 && err == ESP_ERR_INVALID_STATE; ++i) {
         dash_config_get(&u->fresh);
+        if (!mode_allows_menu(m, u->fresh.mode) ||
+            (u->menu == M_CONFIRM && u->fresh.revision != u->cfg.revision)) {
+            sync_config();
+            return false;
+        }
         u->edit = u->fresh;
         switch (m) {
         case M_MODE: u->edit.mode = val; break;
-        case M_EDGE: u->edit.edge = val; u->edit.mode = MODE_FIXED; break;
+        case M_EDGE: u->edit.edge = val; break;
         case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: u->edit.edge_page[m - M_MAP_TOP] = val; break;
         case M_SOURCE: u->edit.source_mode = val; break;
         case M_REFRESH: u->edit.refresh_sec = val; break;
@@ -749,6 +802,8 @@ static void select_option(int i)
     if (!m || m == M_PAIR || i >= option_count(m)) return;
     int val = option_value(m, i);
     if (m == M_EDGE) {
+        sync_config();
+        if (u->menu != M_EDGE) return;
         u->preview_from = u->edge;
         u->edge = val;
         u->pending = false;
@@ -841,6 +896,7 @@ static void status_update(time_t now)
 static void refresh_visible(void)
 {
     if (!u->awake) return;
+    if (u->menu == M_FIRST_SETUP) { pairing_update(); return; }
     time_t now = time(NULL);
     status_update(now);
     if (u->menu == M_PAIR) pairing_update();
@@ -867,6 +923,7 @@ static void refresh_visible(void)
 
 static void apply_layout(void)
 {
+    if (u->menu == M_FIRST_SETUP) return;
     widgets_t *w = &u->w;
     bool top = u->edge == EDGE_TOP;
     bool tabs = u->page != PAGE_DETAIL && u->menu == M_NONE;
@@ -878,7 +935,10 @@ static void apply_layout(void)
     lv_obj_set_y(w->footer, foot);
     visible(w->footer, tabs);
     visible(w->hint, top);
-    if (w->hint && top) text(w->hint, u->page == PAGE_DETAIL ? "IO18 周期     PWR 息屏     BOOT 返回" : "IO18 翻页     PWR 息屏     BOOT 返回");
+    if (top) {
+        const char *key = u->menu ? "返回" : u->page == PAGE_DETAIL ? "周期" : "翻页";
+        print(w->hint, "IO18 %s     PWR 息屏     BOOT 返回", key);
+    }
 }
 
 static void render_page(void)
@@ -886,6 +946,12 @@ static void render_page(void)
     lv_obj_clean(u->frame);
     memset(&u->w, 0, sizeof(u->w));
     widgets_t *w = &u->w;
+    if (u->menu == M_FIRST_SETUP) {
+        w->body = box(u->frame, 28, 52, WIDTH, 376, BG, A_NONE);
+        pairing_page();
+        pairing_update();
+        return;
+    }
     bool back_button = u->menu || u->page == PAGE_DETAIL;
     if (back_button) button(u->frame, 32, 4, 71, 46, "返回", A_BACK, false);
     w->title = label(u->frame, back_button ? 110 : 43, 14, back_button ? 165 : 195,
@@ -938,8 +1004,11 @@ static void activate(int a)
     }
     if (a >= A_STOCK && a < A_STOCK + (int)u->w.row_count) show_security(&u->w.rows[a - A_STOCK].security);
     else if (a >= A_CHOICE && a < A_CHOICE + 6) select_option(a - A_CHOICE);
-    else if (a >= A_MENU && a <= A_MENU + M_TEST) open_menu(a - A_MENU);
-    else if (a >= A_PERIOD && a < A_PERIOD + 4) switch_period(a - A_PERIOD);
+    else if (a >= A_MENU && a <= A_MENU + M_TEST) {
+        menu_t m = a - A_MENU;
+        sync_config();
+        if (mode_allows_menu(m, u->cfg.mode)) open_menu(m);
+    } else if (a >= A_PERIOD && a < A_PERIOD + 4) switch_period(a - A_PERIOD);
     else if (a >= A_INDEX && a < A_INDEX + 3) show_security(&dash_indices[a - A_INDEX]);
     else if (a >= A_NAV && a < A_NAV + 4) navigate(a - A_NAV);
     else {
@@ -1001,6 +1070,12 @@ static void pointer_event(lv_event_t *e)
         if (code == LV_EVENT_RELEASED) u->block_touch = false;
         return;
     }
+    if (u->menu == M_FIRST_SETUP) {
+        /* No controls here. A held finger must not stall Wi-Fi status polling
+         * or turn its release into a tap on the newly opened dashboard. */
+        u->active_tick = lv_tick_get();
+        return;
+    }
     if (code == LV_EVENT_PRESSED) {
         u->touched = true;
         u->down = p;
@@ -1049,7 +1124,10 @@ static void set_power(bool on)
     u->active_tick = u->release_tick = lv_tick_get();
     subscription();
     screen_power();
-    if (on) { dash_data_refresh(); u->refresh_due = true; }
+    if (on) {
+        u->refresh_due = true;
+        if (u->menu != M_FIRST_SETUP) dash_data_refresh();
+    }
 }
 
 static void board_event(input_t ev)
@@ -1057,10 +1135,9 @@ static void board_event(input_t ev)
     if (ev.action == INPUT_POWER) { set_power(!u->awake); return; }
     if (!u->awake) return;
     if (ev.action == INPUT_EDGE) {
-        if ((unsigned)ev.edge > EDGE_BOTTOM || u->cfg.mode == MODE_FIXED || u->menu == M_CONFIRM || u->menu == M_TEST) return;
+        if ((unsigned)ev.edge > EDGE_BOTTOM || u->menu == M_TEST) return;
         bool rotation_only = u->wake_edge;
         u->wake_edge = false;
-        if (ev.edge == u->edge) { u->pending = false; return; }
         u->pending_edge = ev.edge;
         u->may_map = !rotation_only && u->cfg.mode == MODE_EDGE_PAGES && !protected_page();
         u->pending = true;
@@ -1069,6 +1146,7 @@ static void board_event(input_t ev)
     }
     if (u->touched) return;
     u->active_tick = lv_tick_get();
+    if (u->menu == M_FIRST_SETUP) return;
     u->auto_home = false;
     switch (ev.action) {
     case INPUT_NEXT:
@@ -1086,12 +1164,16 @@ static void board_event(input_t ev)
 static void apply_edge(void)
 {
     if (!u->pending || u->touched || (u->edge_touched && lv_tick_elaps(u->release_tick) < 600)) return;
+    /* The sensor can see a phone's mode change before the UI polls it, or
+     * a held touch can postpone a sample until its mode no longer applies. */
+    sync_config();
     u->pending = false;
+    if (u->cfg.mode == MODE_FIXED || u->pending_edge == u->edge) return;
     u->edge = u->pending_edge;
     dash_board_orientation(u->edge);
     if (u->may_map && !protected_page() && u->edge != EDGE_BOTTOM) {
         page_t p = u->cfg.edge_page[u->edge];
-        if (p <= PAGE_WATCH && p != u->page) { navigate(p); return; }
+        if (p <= PAGE_WATCH && p != u->page) { u->auto_home = false; navigate(p); return; }
     }
     /* Rotation preserves the LVGL tree, including chart period and scroll. */
     apply_layout();
@@ -1103,9 +1185,11 @@ static void sync_config(void)
     if (u->fresh.revision == u->cfg.revision) return;
     remember_scroll();
     bool preview = u->menu == M_CONFIRM;
-    if (preview) cancel_preview();
+    bool unavailable = !mode_allows_menu(u->menu, u->fresh.mode);
+    if (u->cfg.mode != u->fresh.mode) u->may_map = false;
     u->cfg = u->fresh;
-    if (preview) u->menu = M_NONE;
+    if (preview) cancel_preview();
+    if (preview || unavailable) u->menu = M_NONE;
     if (u->cfg.mode == MODE_FIXED) {
         u->pending = false;
         if (u->edge != u->cfg.edge) { u->edge = u->cfg.edge; dash_board_orientation(u->edge); }
@@ -1115,7 +1199,9 @@ static void sync_config(void)
             if (!strcmp(u->selected.symbol, u->cfg.watch[i].symbol)) { u->selected = u->cfg.watch[i]; break; }
     }
     subscription();
-    render_page();
+    if (u->menu == M_PAIR || u->menu == M_FIRST_SETUP) apply_layout();
+    else render_page();
+    if (unavailable) notify("模式已更新");
     screen_power();
 }
 
@@ -1127,11 +1213,12 @@ static void timer_cb(lv_timer_t *timer)
     while (take_input(&ev)) board_event(ev);
     if (!u->awake) return;
     if (u->block_touch) {
-        lv_indev_t *touch = bsp_display_get_input_dev();
+        lv_indev_t *touch = board_display_get_touch();
         if ((!touch || lv_indev_get_state(touch) == LV_INDEV_STATE_RELEASED) && lv_tick_elaps(u->active_tick) > 200) u->block_touch = false;
     }
     if (u->touched) return;
-    if (u->cfg.sleep_sec && lv_tick_elaps(u->active_tick) >= 1000U * u->cfg.sleep_sec) { set_power(false); return; }
+    if (u->menu != M_FIRST_SETUP && u->cfg.sleep_sec &&
+        lv_tick_elaps(u->active_tick) >= 1000U * u->cfg.sleep_sec) { set_power(false); return; }
     if (u->menu == M_CONFIRM && lv_tick_elaps(u->preview_tick) >= 10000) { open_menu(M_NONE); notify("已恢复方向"); }
     apply_edge();
     if (!u->refresh_due && (lv_tick_elaps(u->refresh_tick) < 650 || lv_tick_elaps(u->release_tick) < 400)) return;
@@ -1139,16 +1226,22 @@ static void timer_cb(lv_timer_t *timer)
     u->refresh_tick = lv_tick_get();
     dash_network_status(&u->net);
     sync_config();
-    if (!u->seen_ap && u->net.setup_ap && !u->net.online && u->auto_home) {
-        u->seen_ap = true;
-        open_menu(M_PAIR);
+    if (u->first_wifi_notice && u->net.wifi_configured && u->net.online && !u->net.setup_ap) {
+        u->first_wifi_notice = false;
+        notify("Wi-Fi 已连接");
+    }
+    if (u->menu == M_FIRST_SETUP) {
+        if (u->net.wifi_configured) {
+            u->active_tick = lv_tick_get();
+            navigate(initial_page());
+            return;
+        }
     } else if (u->auto_home && u->net.online) {
-        if (u->menu == M_PAIR) open_menu(M_NONE);
         struct tm tm;
         if (cn_tm(time(NULL), &tm)) {
             u->auto_home = false;
             page_t p = initial_page();
-            if (p != u->page) navigate(p);
+            if (p != u->page) { navigate(p); return; }
         }
     }
     refresh_visible();
@@ -1163,7 +1256,8 @@ esp_err_t dash_ui_start(void)
     if (!state->chart) { heap_caps_free(state); return ESP_ERR_NO_MEM; }
     esp_err_t lock_err = esp_lv_adapter_lock(2000);
     if (lock_err != ESP_OK) { ui_chart_destroy(state->chart); heap_caps_free(state); return lock_err; }
-    if (!lv_display_get_default()) {
+    lv_display_t *display = lv_display_get_default();
+    if (!display) {
         esp_lv_adapter_unlock(); ui_chart_destroy(state->chart); heap_caps_free(state); return ESP_ERR_INVALID_STATE;
     }
     lv_timer_t *timer = lv_timer_create(timer_cb, 30, NULL);
@@ -1173,7 +1267,8 @@ esp_err_t dash_ui_start(void)
     dash_network_status(&u->net);
     u->awake = u->auto_home = true;
     u->active_tick = lv_tick_get();
-    u->page = initial_page();
+    if (u->net.wifi_configured) u->page = initial_page();
+    else { u->menu = M_FIRST_SETUP; u->page = PAGE_SETTINGS; u->first_wifi_notice = true; }
     u->origin = PAGE_MARKET;
     u->edge = u->cfg.edge;
     u->screen = lv_screen_active();
@@ -1183,7 +1278,6 @@ esp_err_t dash_ui_start(void)
     lv_obj_set_style_bg_color(u->screen, lv_color_black(), 0);
     lv_obj_remove_flag(u->screen, LV_OBJ_FLAG_SCROLLABLE);
     u->frame = box(u->screen, 0, 0, 480, 480, BG, A_NONE);
-    if (u->net.setup_ap && !u->net.online) { u->seen_ap = true; u->menu = M_PAIR; }
     subscription();
     render_page();
     u->surface = box(u->screen, 0, 0, 480, 480, BG, A_NONE);
@@ -1191,6 +1285,8 @@ esp_err_t dash_ui_start(void)
     lv_obj_add_flag(u->surface, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(u->surface, pointer_event, LV_EVENT_ALL, NULL);
     dash_board_orientation(u->edge);
+    /* The panel starts dark. Submit the first page before raising brightness. */
+    lv_refr_now(display);
     screen_power();
     esp_lv_adapter_unlock();
     return ESP_OK;

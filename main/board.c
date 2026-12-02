@@ -21,6 +21,7 @@ enum { POWER_VALID = 1, POWER_USB = 2, POWER_BATTERY = 4, POWER_CHARGING = 8 };
 static i2c_master_dev_handle_t pmic, imu, rtc;
 static atomic_uint power_flags;
 static TaskHandle_t poll_task;
+static esp_timer_handle_t key_timer;
 static bool gpio_keys, pmic_key;
 
 static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -132,18 +133,25 @@ static void poll_key(board_key_t *key, gpio_num_t pin, board_action_t tap, board
     }
 }
 
+/* GPIO taps are shorter than a busy I2C/snapshot cycle during network setup.
+ * The timer task only samples pins and enqueues actions; it never enters LVGL. */
+static void sample_keys(void *arg)
+{
+    (void)arg;
+    static board_key_t next, boot;
+    uint32_t now = millis();
+    poll_key(&next, GPIO_NUM_18, INPUT_NEXT, INPUT_HOME, now);
+    poll_key(&boot, GPIO_NUM_0, INPUT_BACK, INPUT_REFRESH, now);
+}
+
 static void board_poll(void *arg)
 {
     (void)arg;
-    board_key_t next = {0}, boot = {0};
     static dash_config_t config;
     uint32_t next_imu = millis(), next_pwr = next_imu, next_status = next_imu, next_config = next_imu;
     for (;;) {
         uint32_t now = millis();
-        if (gpio_keys) {
-            poll_key(&next, GPIO_NUM_18, INPUT_NEXT, INPUT_HOME, now);
-            poll_key(&boot, GPIO_NUM_0, INPUT_BACK, INPUT_REFRESH, now);
-        }
+        if (gpio_keys && !key_timer) sample_keys(NULL);
         if (pmic_key && (int32_t)(now - next_pwr) >= 0) {
             next_pwr = now + 60;
             poll_pwr_key();
@@ -177,7 +185,16 @@ esp_err_t dash_board_start(void)
             .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_DISABLE,
         };
         gpio_keys = gpio_config(&keys) == ESP_OK;
-        if (!gpio_keys) ESP_LOGW("board", "IO18/BOOT unavailable");
+        if (gpio_keys) {
+            const esp_timer_create_args_t timer = {.callback = sample_keys, .name = "dash_keys", .skip_unhandled_events = true};
+            err = esp_timer_create(&timer, &key_timer);
+            if (err == ESP_OK) err = esp_timer_start_periodic(key_timer, 10000);
+            if (err != ESP_OK) {
+                if (key_timer) esp_timer_delete(key_timer);
+                key_timer = NULL;
+                ESP_LOGW("board", "Sampling keys from board worker: %s", esp_err_to_name(err));
+            }
+        } else ESP_LOGW("board", "IO18/BOOT unavailable");
         i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
         pmic = attach_identified(bus, PMIC_ADDR, PMIC_ID, PMIC_ID_VALUE);
         pmic_key = enable_pwr_key();

@@ -1,25 +1,41 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A 股看板 · 手机管理</title>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>A 股看板 · 手机管理</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,'Microsoft YaHei',sans-serif;color:#f2f2f4;background:#101014;--line:#38383f;--dim:#b8b8bf;--accent:#f0b90b}*{box-sizing:border-box}body{margin:0}main{max-width:44rem;margin:auto;padding:1.4rem 1rem 3rem}h1{margin:.2rem 0;font-size:1.85rem}h2{font-size:1.2rem;margin:0 0 .8rem}h3{font-size:1rem;margin:.8rem 0 .2rem}section{background:#1b1b21;padding:1rem;margin:1rem 0;border:1px solid var(--line);border-radius:.8rem}p{color:var(--dim);line-height:1.55}label{display:block;margin:.65rem 0;color:#ddd}input,select,button{font:inherit;min-height:2.75rem;padding:.48rem .7rem;border-radius:.45rem;border:1px solid #55555e;background:#24242d;color:inherit}input,select{width:100%;margin:.32rem 0 0}button{cursor:pointer}button.primary{background:var(--accent);color:#171301;border:0;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.row>label{flex:1;min-width:7rem}.row button{margin:.2rem 0}.muted,small{color:var(--dim)}[hidden]{display:none!important}.item{border-top:1px solid var(--line);padding:.65rem 0}.item strong{overflow-wrap:anywhere}.item .row{margin-top:.3rem}.chip{font-size:.9rem;min-height:2.5rem}.feedback{color:#ffd75b;min-height:1.45rem}#connection{font-size:.92rem}nav{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:1rem}nav a{color:var(--accent);padding:.5rem 0;margin-right:.5rem}input[type=checkbox]{width:1.2rem;min-height:1.2rem;vertical-align:middle;margin-right:.3rem}.actions{margin-top:1rem}.price{font-variant-numeric:tabular-nums}
 textarea{display:block;width:100%;margin-top:.4rem;padding:.6rem;background:#24242d;color:inherit;font:inherit;border:1px solid #55555e;border-radius:.45rem}summary{cursor:pointer;font-weight:650;padding:.5rem 0}header{border-left:.25rem solid var(--accent);padding-left:.85rem}fieldset{border:none;padding:0;margin:0}fieldset legend{margin-top:.8rem;font-weight:650}
+a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.choices button,.scanHead{display:flex;align-items:center;gap:.6rem}.searchRow input{min-width:0;flex:1;margin:0}.scanHead{justify-content:space-between}.scanHead h3{margin:0}.choices{display:grid;gap:.35rem}.choices button{width:100%;min-height:3rem;text-align:left;justify-content:space-between}.choices span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.choices small{flex-shrink:0}.choices button[aria-pressed=true]{border-color:var(--accent)}.choices button[aria-pressed=true] small{color:var(--accent)}.hint{font-size:.9rem;margin:.35rem 0 .65rem}.hint:empty,.feedback:empty,.price:empty{display:none}#handoffTools{margin-top:.75rem}#handoffTools p{margin:.45rem 0}.choiceForm{margin:.65rem 0 1rem}
 </style>
 <main><header><h1>A 股看板</h1><p id="connection">手机管理</p></header>
-<section id="pairPanel"><h2>连接看板</h2><form id="pairForm"><label>屏幕上的配对码<input id="pairCode" required maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button class="primary">配对</button><p class="feedback" id="pairMsg" role="status"></p></form></section>
-<div id="management" hidden><nav><a href="#watch">自选证券</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
-<section id="watch"><h2>自选证券 <small id="count"></small></h2><div id="list"></div><form id="securityForm"><h3 id="securityTitle">添加证券</h3><div class="row"><label>市场<select id="market"><option value="sh">沪 · 上海</option><option value="sz">深 · 深圳</option></select></label><label>品种<select id="kind"><option>股票</option><option>指数</option><option>ETF</option><option>转债</option></select></label><label>六位代码<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label></div><label>名称或别名<input id="alias" maxlength="63" required></label><p id="preview" class="price" role="status"></p><div class="row"><button type="button" id="lookup">预览</button><button id="applySecurity">加入列表</button><button type="button" id="cancelEdit" hidden>取消编辑</button></div></form><div class="actions row"><button id="saveWatch" class="primary">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div><p class="feedback" id="watchMsg" role="status"></p></section>
+<section id="pairPanel"><h2>连接看板</h2><form id="pairForm"><label>设备屏上的四位配对码<input id="pairCode" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" required autocomplete="off" aria-describedby="pairHelp"></label><p id="pairHelp" class="hint">设备每次开机生成，本次开机有效。</p><button class="primary">配对</button><p class="feedback" id="pairMsg" role="status"></p></form></section>
+<div id="management" hidden><button id="retryLink" hidden>重新读取设备状态</button><div id="dashboard" hidden><nav><a href="#watch">自选证券</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
+<section id="watch"><h2>自选证券 <small id="count"></small></h2>
+<fieldset id="watchControls"><div id="list"></div><h3 id="securityTitle">添加证券</h3>
+<form id="searchForm" class="choiceForm" role="search"><label for="query">按名称或代码搜索</label>
+<div class="searchRow"><input id="query" type="search" maxlength="32" enterkeyhint="search" autocomplete="off" placeholder="如 贵州茅台 或 600519" required><button id="searchGo">搜索</button></div>
+<p class="hint" id="searchMsg" role="status"></p><div class="choices" id="candidates"></div></form>
+<form id="securityForm"><div class="row"><label>市场<select id="market"><option value="sh">沪 · 上海</option><option value="sz">深 · 深圳</option></select></label><label>品种<select id="kind"><option>股票</option><option>指数</option><option>ETF</option><option>转债</option></select></label><label>六位代码<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label></div>
+<label>名称或别名<input id="alias" maxlength="63" required></label><p id="preview" class="price" role="status"></p>
+<div class="row"><button class="primary" id="applySecurity">加入并同步</button><button id="draftSecurity">加入草稿</button><button type="button" id="lookup">预览</button><button type="button" id="cancelEdit" hidden>取消编辑</button></div></form>
+<div class="actions row"><button id="saveWatch">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div></fieldset><p class="feedback" id="watchMsg" role="status"></p></section>
 <section id="settings"><h2>设备设置</h2><form id="configForm"><div id="fields"></div><div class="actions row"><button class="primary">保存设置</button><button type="button" id="reloadSettings">重新读取设置</button></div><p class="feedback" id="configMsg" role="status"></p></form></section>
 <section><details><summary>导入年度休市日历</summary><form id="calendarForm"><label>年份<input id="year" type="number" min="2027" max="2099" step="1" placeholder="2027" required></label><label>交易所公告中的全年休市日期<textarea id="dates" rows="4" maxlength="4700" required placeholder="每行一个 YYYY-MM-DD，也可用逗号分隔"></textarea></label><p>导入后会替换该年份的日历。周六、周日自动休市，其余未列出的工作日按交易日处理。</p><button class="primary">导入完整年度日历</button><p id="calendarMsg" class="feedback" role="status"></p></form></details></section>
-<section id="wifi"><h2>无线网络</h2><p id="wifiInfo"></p><button id="setup">开启配网热点</button><form id="wifiForm" hidden><label>2.4 GHz 网络名称<input id="ssid" list="networks" maxlength="32" autocomplete="off" required></label><datalist id="networks"></datalist><button type="button" id="scan">搜索附近网络</button><label>Wi-Fi 密码（开放网络留空）<input id="pass" type="password" maxlength="64" autocomplete="new-password"></label><button class="primary">测试并保存连接</button></form><p class="feedback" id="wifiMsg" role="status"></p></section></div></main>
+</div><section id="wifi" hidden><h2>无线网络</h2><p id="wifiInfo" role="status"></p><button id="setup" hidden>开启配网热点</button>
+<form id="wifiForm" hidden><fieldset id="wifiFields"><div class="scanHead"><h3>附近网络</h3><button type="button" id="scan">刷新列表</button></div>
+<p id="scanMsg" class="hint" role="status"></p><div id="networks" class="choices"></div>
+<label>2.4 GHz 路由器名称（SSID）<input id="ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="从上方选择，也可手工输入" required></label>
+<label>Wi-Fi 密码（开放网络留空）<input id="pass" type="password" maxlength="64" autocomplete="new-password"></label><button id="joinWifi" class="primary">测试并保存连接</button></fieldset></form>
+<p class="feedback" id="wifiMsg" role="status"></p><div id="handoffTools" hidden>
+<p id="switchHint">请在手机的 Wi-Fi 设置中连回同一路由器，回到此页后会自动检查。</p><button type="button" id="checkLan">已连回路由器，检查设备</button><p id="probeMsg" class="hint" role="status"></p>
+<p class="hint"><a id="manualIP" hidden rel="noreferrer" referrerpolicy="no-referrer">打开设备 IP</a> <a id="manualLan" hidden rel="noreferrer" referrerpolicy="no-referrer">打开设备固定地址</a></p><p class="hint">也可扫描设备「设置 → 手机管理」的二维码，或打开屏上地址重新配对。</p><button type="button" id="repair" hidden>已连回设备热点，重新配对</button></div></section></div></main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const say = (id, text) => { $(id).textContent = text; };
+const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 const bytes = text => new TextEncoder().encode(text).length;
 const kinds = ['股票', '指数', 'ETF', '转债'];
 const fieldSpecs = [
-  ['edge', '固定方向', ['按键在上', '按键在左', '按键在右', '按键在下']],
   ['mode', '方向模式', ['固定方向', '随摆放旋转', '换边选页']],
+  ['edge', '固定方向', ['按键在上', '按键在左', '按键在右', '按键在下']],
   ...[['top','按键在上'], ['left','按键在左'], ['right','按键在右']].map(([key, label]) =>
     [key, `换边选页 · ${label}`, ['时钟', '大盘', '自选']]),
   ['refresh', '盘中行情刷新', [[5,'5 秒'],[10,'10 秒'],[30,'30 秒']]],
@@ -30,8 +46,10 @@ const fieldSpecs = [
   ['sleep', '自动熄屏（秒，0 为常亮）', null, 0, 3600],
   ['dim', '低亮时钟', ['关闭','开启']]
 ];
-let token = '', base = {}, watch = [], editing = -1, generation = 0;
-let readingLink = false;
+let token = '', base = {}, watch = [], editing = -1, generation = 0, searchVersion = 0;
+let route = '', linkVersion = 0, readingLink = false, linkTimer = 0, linkController = null, fromHandoff = false;
+let scanState = 'idle', scanNames = [], scanSending = false, scanRejected = false;
+let lanHost = '', lastSta = '', submittingWifi = false, deviceTesting = false, transfer = null;
 for (const [key, label, options, min, max] of fieldSpecs) {
   const wrap = document.createElement('label');
   wrap.textContent = label;
@@ -41,30 +59,47 @@ for (const [key, label, options, min, max] of fieldSpecs) {
   else Object.assign(field, {type:'number', min, max, step:1, required:true});
   wrap.append(field);
   $('fields').append(wrap);
+  if (key === 'mode') {
+    const help = document.createElement('p'); help.className = 'hint'; help.id = 'modeHelp';
+    field.setAttribute('aria-describedby', help.id); $('fields').append(help);
+  }
 }
-async function api(path, data) {
-  const options = {method:data === undefined ? 'GET' : 'POST', cache:'no-store', credentials:'omit', headers:{}};
-  if (token) options.headers['X-Dashboard-Token'] = token;
+function showOrientation() {
+  const mode = Number($('cfg-mode').value);
+  const help = ['选定按键方向后，画面保持固定。', '转动设备时，画面随之旋转，保留当前页面。', '按键转到上、左或右侧时，打开对应页面。'];
+  say('modeHelp', help[mode] || '');
+  for (const [key, visibleMode] of [['edge', 0], ['top', 2], ['left', 2], ['right', 2]]) {
+    const field = $('cfg-' + key);
+    field.disabled = field.parentElement.hidden = mode !== visibleMode;
+  }
+}
+$('cfg-mode').addEventListener('change', showOrientation);
+async function api(path, data, {timeoutMs = 8500, anonymous = false, receipt = '', controller = new AbortController()} = {}) {
+  const auth = anonymous ? '' : token;
+  const options = {method:data === undefined ? 'GET' : 'POST', mode:'same-origin', cache:'no-store',
+    credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', headers:{}};
+  if (auth) options.headers['X-Dashboard-Token'] = auth;
+  if (receipt) options.headers['X-Handoff-Receipt'] = receipt;
   if (data !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(data);
   }
-  const controller = new AbortController();
   options.signal = controller.signal;
-  const timeout = setTimeout(() => controller.abort(), 8500);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch('/api/' + path, options);
     if (!resp.ok) {
-      if (resp.status === 401) {
-        token = '';
-        $('management').hidden = true;
-        $('pairPanel').hidden = false;
-        say('pairMsg', '设备会话已结束，请使用屏幕上的配对码。');
+      if (resp.status === 401 && auth && auth === token && !transfer && !submittingWifi) {
+        showPairing('设备会话已结束，请使用屏幕上的配对码。');
       }
-      throw new Error(await resp.text() || `请求失败 (${resp.status})`);
+      const err = new Error(await resp.text() || `请求失败 (${resp.status})`);
+      err.status = resp.status; throw err;
     }
     return await resp.json();
   } finally { clearTimeout(timeout); }
+}
+function errorText(err) {
+  return err.name === 'AbortError' || err instanceof TypeError ? '未收到设备响应，请检查手机连接并重试。' : err.message;
 }
 function task(id, event, message, work) {
   const node = $(id);
@@ -73,8 +108,8 @@ function task(id, event, message, work) {
     if (node.dataset.busy) return;
     node.dataset.busy = '1';
     say(message, '');
-    try { await work(); }
-    catch (err) { say(message, err.name === 'AbortError' || err instanceof TypeError ? '未收到设备响应，请检查手机连接并重试。' : err.message); }
+    try { await work(e); }
+    catch (err) { say(message, errorText(err)); }
     finally { delete node.dataset.busy; }
   });
 }
@@ -83,6 +118,7 @@ function applySettings(cfg) {
     base[key] = cfg[key];
     $('cfg-' + key).value = cfg[key];
   }
+  showOrientation();
 }
 function applyWatch(cfg) {
   base.watch = cfg.watch;
@@ -90,30 +126,72 @@ function applyWatch(cfg) {
   resetEditor();
   drawWatch();
 }
+function clearSearch(clearQuery) {
+  searchVersion++;
+  if (clearQuery) $('query').value = '';
+  $('searchGo').disabled = false; $('candidates').replaceChildren(); say('searchMsg', '');
+}
+function fillSecurity(row) {
+  generation++; say('preview', '');
+  $('market').value = row.symbol.slice(0, 2); $('code').value = row.symbol.slice(2);
+  $('kind').selectedIndex = row.kind; $('alias').value = row.name;
+}
 function resetEditor() {
-  generation++;
-  editing = -1;
+  generation++; clearSearch(true); editing = -1;
   $('securityForm').reset();
-  say('securityTitle', '添加证券'); say('applySecurity', '加入列表'); say('preview', '');
+  say('securityTitle', '添加证券'); say('applySecurity', '加入并同步'); say('draftSecurity', '加入草稿'); say('preview', '');
   $('cancelEdit').hidden = true;
 }
 function edit(i) {
-  generation++;
-  const row = watch[i];
-  editing = i;
-  $('code').value = row.symbol.slice(2);
-  $('market').value = row.symbol.slice(0, 2);
-  $('kind').selectedIndex = row.kind;
-  $('alias').value = row.name;
+  clearSearch(true); editing = i; fillSecurity(watch[i]);
   say('securityTitle', `编辑第 ${i + 1} 只证券`);
-  say('applySecurity', '更新列表'); say('preview', '');
-  $('cancelEdit').hidden = false;
-  $('alias').focus();
+  say('applySecurity', '更新并同步'); say('draftSecurity', '更新草稿');
+  $('cancelEdit').hidden = false; $('alias').focus();
 }
+function choice(label, detail, select) {
+  const button = document.createElement('button'); button.type = 'button';
+  const title = document.createElement('span'); title.textContent = label; title.dir = 'auto';
+  const note = document.createElement('small'); note.textContent = detail;
+  button.append(title, note); button.onclick = select;
+  return button;
+}
+$('query').addEventListener('input', () => clearSearch(false));
+$('searchForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('searchGo').disabled || route !== 'lan') return;
+  clearSearch(false);
+  const q = $('query').value.trim(), version = searchVersion;
+  if (!q) { say('searchMsg', '请输入证券名称或代码。'); return; }
+  $('searchGo').disabled = true; say('searchMsg', '正在搜索…');
+  try {
+    const result = await api('search', {q});
+    if (version !== searchVersion) return;
+    if (!Array.isArray(result.items)) throw new Error();
+    const found = new Set();
+    for (const row of result.items) {
+      if (!row || !/^(sh|sz)[0-9]{6}$/.test(row.symbol) || typeof row.name !== 'string' || !row.name.trim() ||
+          !Number.isInteger(row.kind) || !kinds[row.kind] || found.has(row.symbol)) continue;
+      found.add(row.symbol);
+      const existing = watch.some(item => item.symbol === row.symbol);
+      const note = `${row.symbol.toUpperCase()} · ${kinds[row.kind]}${existing ? ' · 已在名单' : ''}`;
+      $('candidates').append(choice(row.name, note, () => {
+        clearSearch(false); fillSecurity(row);
+        say('searchMsg', `已选 ${row.name}，可修改下方资料。`); say('watchMsg', '');
+      }));
+    }
+    if (result.source === 'local') {
+      say('searchMsg', found.size ? '在线搜索暂不可用，可选择本地匹配结果。' : '搜索服务暂不可用，可重试或手工填写。');
+    } else {
+      say('searchMsg', found.size ? `找到 ${found.size} 项，点选填入下方资料。` : '没有匹配结果，可改用名称、代码或手工填写。');
+    }
+  } catch (err) {
+    if (version === searchVersion) say('searchMsg', err.status === 400 ? err.message : '搜索服务暂不可用，可重试或手工填写。');
+  } finally { if (version === searchVersion) $('searchGo').disabled = false; }
+});
 function drawWatch() {
   const root = $('list'); root.replaceChildren();
   say('count', `${watch.length} / 20`);
-  if (!watch.length) root.textContent = '尚无自选，添加后点击「同步名单与顺序」。';
+  if (!watch.length) root.textContent = '尚无自选，可搜索证券或手工填写。';
   watch.forEach((row, i) => {
     const card = document.createElement('div'); card.className = 'item';
     const title = document.createElement('strong'); title.textContent = row.name;
@@ -148,10 +226,12 @@ function currentSymbol() {
   return $('market').value + $('code').value;
 }
 $('cancelEdit').onclick = resetEditor;
-$('securityForm').addEventListener('input', () => { generation++; say('preview', ''); });
+$('securityForm').addEventListener('input', () => { generation++; clearSearch(false); say('preview', ''); });
 task('lookup', 'click', 'preview', async () => {
   const sym = currentSymbol(), current = ++generation;
-  const q = await api('preview', {symbol:sym});
+  let q;
+  try { q = await api('preview', {symbol:sym}); }
+  catch (err) { if (current === generation) throw err; return; }
   if (current !== generation) return;
   let name = q.name || '';
   if (!name && /^(?:[0-9a-f]{2}){1,64}$/i.test(q.name_hex || '')) {
@@ -164,7 +244,7 @@ task('lookup', 'click', 'preview', async () => {
   const price = q.price ? `${q.price} · ${new Date(q.asof * 1000).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})}` : '暂无报价，可保存为待验证证券';
   say('preview', `${sym.toUpperCase()} ${name}　${price}`);
 });
-task('securityForm', 'submit', 'watchMsg', async () => {
+task('securityForm', 'submit', 'watchMsg', async e => {
   const symbol = currentSymbol(), name = $('alias').value.trim(), kind = $('kind').selectedIndex;
   if (!name || bytes(name) > 63) throw new Error('名称须为 1–63 个 UTF-8 字节。');
   const existing = watch.findIndex((row, i) => row.symbol === symbol && i !== editing);
@@ -172,24 +252,32 @@ task('securityForm', 'submit', 'watchMsg', async () => {
   if (editing < 0 && watch.length >= 20) throw new Error('自选上限为 20 只。');
   const row = {symbol, kind, name};
   if (editing < 0) watch.push(row); else watch[editing] = row;
-  resetEditor(); drawWatch(); say('watchMsg', '名单已更改，等待同步。');
+  resetEditor(); drawWatch();
+  if (e.submitter === $('draftSecurity')) say('watchMsg', '名单已更改，等待同步。');
+  else await syncWatch();
 });
-task('saveWatch', 'click', 'watchMsg', async () => {
+async function syncWatch() {
   if (editing >= 0) throw new Error('请先更新或取消当前编辑。');
   const sent = watch.map(row => ({...row}));
-  await api('config', {base:{watch:base.watch}, set:{watch:sent}});
-  base.watch = sent;
-  say('watchMsg', `已同步 ${sent.length} 只。`);
-});
+  $('watchControls').disabled = true; say('watchMsg', '正在同步名单…');
+  try {
+    await api('config', {base:{watch:base.watch}, set:{watch:sent}});
+    base.watch = sent; say('watchMsg', `已同步 ${sent.length} 只。`);
+  } catch (err) { throw new Error(`名单仍在草稿中。${errorText(err)}`); }
+  finally { $('watchControls').disabled = false; }
+}
+task('saveWatch', 'click', 'watchMsg', syncWatch);
 task('reloadWatch', 'click', 'watchMsg', async () => {
   if ((editing >= 0 || JSON.stringify(base.watch) !== JSON.stringify(watch)) && !confirm('放弃当前名单草稿并重新读取？')) return;
-  applyWatch(await api('config')); say('watchMsg', '已读取设备名单。');
+  $('watchControls').disabled = true;
+  try { applyWatch(await api('config')); say('watchMsg', '已读取设备名单。'); }
+  finally { $('watchControls').disabled = false; }
 });
 task('configForm', 'submit', 'configMsg', async () => {
   const before = {}, set = {};
   for (const [key] of fieldSpecs) {
-    const value = Number($('cfg-' + key).value);
-    if (base[key] !== value) { before[key] = base[key]; set[key] = value; }
+    const field = $('cfg-' + key);
+    if (!field.disabled && base[key] !== Number(field.value)) { before[key] = base[key]; set[key] = Number(field.value); }
   }
   if (Object.keys(set).length) { await api('config', {base:before, set}); Object.assign(base, set); }
   say('configMsg', '设置已同步。');
@@ -204,50 +292,259 @@ task('calendarForm', 'submit', 'calendarMsg', async () => {
   await api('calendar', {year, dates:$('dates').value});
   say('calendarMsg', `${year} 年休市日历已保存。`);
 });
-async function refreshLink() {
-  if (!token || readingLink) return;
-  readingLink = true;
-  try {
-    const n = await api('link');
-    const state = {offline:'未连接路由器', connecting:'正在连接并获取 IP', online:'已连接路由器', retry:'正在重连已保存的网络'};
-    say('connection', (state[n.link] || '正在读取网络状态') + (n.sta ? ` · ${n.sta}` : ''));
-    const result = {idle:'', testing:'正在验证新网络。', failed:'连接失败，已保留原配置；请检查网络名称和密码。', storage:'存储失败，已保留原配置，请重试。', saved:'Wi-Fi 设置已保存。'};
-    let detail = result[n.result] || '';
-    if (n.on_ap && n.sta) detail += ` 将手机连回路由器，打开 http://${n.sta}/。`;
-    else if (n.ap && !n.on_ap) detail += ` 使用屏幕上的热点名称和接入码连接设备，打开 http://${n.ap}/。`;
-    else if (!n.on_ap) detail += ' 更换 Wi-Fi 时，请先开启设备热点。';
-    say('wifiInfo', detail || '选择或输入 2.4 GHz 网络，设备获取 IP 后才保存。');
-    $('setup').hidden = !!n.ap;
-    $('wifiForm').hidden = !n.on_ap;
-    $('wifiForm').querySelector('button.primary').disabled = n.result === 'testing';
-    $('scan').disabled = n.scanning || n.result === 'testing';
-    say('scan', n.scanning ? '正在搜索…' : '搜索附近网络');
-    $('networks').replaceChildren(...n.networks.map(ssid => new Option(ssid, ssid)));
-  } catch { if (token) say('connection', '与看板的连接已中断，请检查手机网络和设备上的地址。'); }
-  finally { readingLink = false; }
+function localHostname(value) {
+  return typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local$/i.test(value) ? value.toLowerCase() : '';
 }
+function ipv4(value) {
+  if (typeof value !== 'string') return '';
+  const parts = value.split('.');
+  return parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255) &&
+    value !== '0.0.0.0' && value !== '255.255.255.255' ? value : '';
+}
+function markSSID() {
+  for (const b of $('networks').children) {
+    const selected = b.dataset.ssid === $('ssid').value;
+    b.setAttribute('aria-pressed', String(selected)); b.lastElementChild.textContent = selected ? '已选' : '选择';
+  }
+}
+$('ssid').addEventListener('input', markSSID);
+function showScan(state, names = state === 'scanning' ? [] : scanNames) {
+  scanState = state;
+  if (names.length !== scanNames.length || names.some((name, i) => name !== scanNames[i])) {
+    scanNames = names;
+    $('networks').replaceChildren(...names.map(name => {
+      const b = choice(name, '选择', () => { $('ssid').value = name; markSSID(); });
+      b.dataset.ssid = name; return b;
+    }));
+    markSSID();
+  }
+  const notes = {idle:'点「刷新列表」扫描，也可手工输入。', scanning:'正在扫描附近的 2.4 GHz 网络…',
+    ready:names.length ? `扫描完成，找到 ${names.length} 个网络。` : '扫描完成，未发现网络。可刷新或手工输入。',
+    error:'扫描失败，可点「重新扫描」或手工输入。'};
+  say('scanMsg', notes[state]); say('scan', state === 'scanning' ? '扫描中…' : state === 'error' ? '重新扫描' : '刷新列表');
+  $('scan').disabled = $('joinWifi').disabled = state === 'scanning';
+}
+async function startScan() {
+  if (route !== 'ap' || submittingWifi || transfer || deviceTesting || scanSending || scanState === 'scanning') return;
+  const auth = token;
+  linkVersion++; scanSending = true; scanRejected = false; showScan('scanning');
+  try { await api('scan', {}); }
+  catch { if (token === auth && route === 'ap') { scanRejected = true; showScan('error', []); } }
+  finally {
+    if (token === auth && route === 'ap') { scanSending = false; linkVersion++; void refreshLink(); }
+  }
+}
+$('scan').onclick = startScan;
+function updateWifiControls() { $('wifiFields').disabled = !token || !!(submittingWifi || transfer || deviceTesting); }
+function scheduleLink(delay) {
+  clearTimeout(linkTimer);
+  if (token && (!document.hidden || scanState === 'scanning') && !transfer && !submittingWifi) linkTimer = setTimeout(refreshLink, delay);
+}
+async function refreshLink() {
+  if (!token || readingLink || transfer || submittingWifi) return;
+  clearTimeout(linkTimer); readingLink = true;
+  const version = linkVersion;
+  linkController = new AbortController();
+  try {
+    const n = await api('link', undefined, {controller:linkController});
+    if (version !== linkVersion) return;
+    if (typeof n.on_ap !== 'boolean') throw new Error();
+    const enteringAP = route !== 'ap' && n.on_ap;
+    route = n.on_ap ? 'ap' : 'lan';
+    lanHost = localHostname(n.lan_host); lastSta = ipv4(n.sta);
+    $('retryLink').hidden = true; $('wifi').hidden = false; $('wifiForm').hidden = !n.on_ap;
+    $('setup').hidden = n.on_ap || !!n.ap;
+    if (n.on_ap) {
+      $('dashboard').hidden = true;
+      say('connection', '已连接设备配网热点'); deviceTesting = n.result === 'testing'; updateWifiControls();
+      say('wifiInfo', deviceTesting ? '设备正在验证路由器连接。' : '选择或输入路由器名称，设备取得 IP 后保存连接。');
+      if (!scanSending && !scanRejected) {
+        const state = n.scan_state || (n.scanning ? 'scanning' : 'idle');
+        if (state === 'ready') showScan('ready', [...new Set((n.networks || []).filter(s => typeof s === 'string' && s.length))]);
+        else if (state === 'error') showScan('error', []);
+        else showScan(state === 'scanning' ? 'scanning' : 'idle');
+      }
+      if (enteringAP && scanState === 'idle' && !deviceTesting) void startScan();
+    } else {
+      const labels = {offline:'未连接路由器', connecting:'正在获取 IP', online:'已连接路由器', retry:'正在重连路由器'};
+      say('connection', (fromHandoff ? '配网成功 · 已进入手机管理' : labels[n.link] || '局域网手机管理') + (lastSta ? ` · ${lastSta}` : ''));
+      say('wifiInfo', n.ap ? `请将手机连接设备屏上的配网热点，打开 http://${n.ap}/。` : '更换路由器时，先开启设备配网热点。');
+      if ($('dashboard').hidden) {
+        const cfg = await api('config');
+        if (version !== linkVersion || route !== 'lan') return;
+        applySettings(cfg); applyWatch(cfg); $('dashboard').hidden = false;
+      }
+    }
+  } catch {
+    if (version === linkVersion && token) {
+      $('retryLink').hidden = false; say('connection', '未收到设备响应，请检查手机连接后重试。');
+      if (scanState === 'scanning' && !scanSending) showScan('error', []);
+    }
+  } finally {
+    readingLink = false; linkController = null; scheduleLink(!route || scanState === 'scanning' || deviceTesting ? 1200 : route === 'ap' ? 5000 : 15000);
+  }
+}
+$('retryLink').onclick = refreshLink;
 task('setup', 'click', 'wifiMsg', async () => {
-  await api('setup', {}); say('wifiMsg', '请查看设备屏幕上的热点名称和接入码。'); await refreshLink();
+  await api('setup', {}); say('wifiMsg', '正在开启配网热点，请在手机 Wi-Fi 设置中选择设备屏上的热点名称。'); await refreshLink();
 });
-task('scan', 'click', 'wifiMsg', async () => {
-  await api('scan', {}); say('wifiMsg', '点网络名称输入框选择搜索结果，也可手动输入。'); await refreshLink();
-});
+function showRecovery(host, address, canCheck) {
+  $('handoffTools').hidden = false; $('checkLan').hidden = !canCheck;
+  $('checkLan').disabled = !!(canCheck && transfer && transfer.manualProbe);
+  for (const [id, dest] of [['manualIP', address], ['manualLan', host]]) {
+    const manual = $(id); manual.hidden = !dest;
+    if (dest) { manual.href = `http://${dest}/`; manual.textContent = `打开 ${dest}`; }
+    else manual.removeAttribute('href');
+  }
+  $('repair').hidden = canCheck;
+  say('switchHint', canCheck ? '请在手机的 Wi-Fi 设置中连回同一路由器，回到此页后会自动检查。' : '请先在设备屏上确认连接结果，成功后将手机连回同一路由器。');
+  say('probeMsg', '');
+}
+function stopTransfer() {
+  const j = transfer;
+  if (j) {
+    transfer = null; clearTimeout(j.apTimer); clearTimeout(j.probeTimer);
+    if (j.probe) j.probe.abort(); j.ticket = j.receipt = '';
+  }
+}
+function activeTransfer(j) {
+  if (transfer !== j) return false;
+  if (Date.now() < j.expires) return true;
+  stopTransfer(); token = ''; updateWifiControls(); showRecovery(j.host, j.address, false);
+  say('wifiMsg', j.address ? '设备已保存连接。本次自动交接已过期，请用屏上的配对码进入管理。' : '本次自动交接已过期，连接结果仍需在设备屏上确认。');
+  return false;
+}
+// The AP reports the committed DHCP address briefly before shutting down. Its polling
+// and the anonymous LAN probe have independent timeouts so either can finish first.
+async function pollAttempt(j) {
+  if (!activeTransfer(j) || j.apBusy || j.address) return;
+  clearTimeout(j.apTimer); j.apBusy = true;
+  let delay = Date.now() - j.started < 35000 ? 350 : 5000;
+  try {
+    const n = await api('handoff-status', undefined, {timeoutMs:1100, anonymous:true, receipt:j.receipt});
+    if (!activeTransfer(j)) return;
+    if (n.on_ap !== true || n.attempt !== j.attempt) throw new Error();
+    if (n.result === 'failed' || n.result === 'storage') {
+      stopTransfer(); deviceTesting = false; updateWifiControls(); $('handoffTools').hidden = true;
+      say('wifiMsg', n.result === 'failed' ? '连接失败，请检查网络名称和密码后重试。' : '设备未能保存网络配置，请重试。');
+      say('joinWifi', '重新测试并保存'); scheduleLink(350); return;
+    }
+    if (n.result === 'saved' && ipv4(n.sta)) {
+      j.address = n.sta;
+      void api('handoff-ack', {receipt:j.receipt}, {timeoutMs:1000, anonymous:true}).catch(() => {});
+      showRecovery(j.host, j.address, true); say('wifiMsg', `配网成功，设备地址为 ${j.address}。正在等手机连回路由器。`);
+      void checkLan(j);
+    } else if (n.result === 'testing') say('wifiMsg', '设备已受理，正在验证路由器连接并获取 IP。');
+  } catch {
+    if (transfer === j) {
+      say('connection', '等待手机连回路由器');
+      say('wifiMsg', '尚未确认配网结果。请查看设备屏幕，手机连回路由器后会继续检查。');
+      delay = 2500;
+    }
+  } finally {
+    j.apBusy = false;
+    if (transfer === j && !j.address) j.apTimer = setTimeout(() => pollAttempt(j), delay);
+  }
+}
+async function checkLan(j, manual = false) {
+  if (!activeTransfer(j) || (j.probe && (!manual || j.manualProbe))) return;
+  clearTimeout(j.probeTimer);
+  if (j.probe) j.probe.abort();
+  const controller = new AbortController(); j.probe = controller; j.manualProbe = manual;
+  const hosts = [...new Set([j.address, j.host, j.address ? '' : j.previous].filter(Boolean))];
+  if (manual) { $('checkLan').disabled = true; say('probeMsg', '正在局域网中核对这台设备…'); }
+  const timeout = setTimeout(() => controller.abort(), manual ? 5000 : 2200);
+  try {
+    await Promise.all(hosts.map(async host => {
+      const origin = `http://${host}`;
+      try {
+        const resp = await fetch(origin + '/api/handoff-ready', {mode:'cors', credentials:'omit', cache:'no-store',
+          referrerPolicy:'no-referrer', redirect:'error', signal:controller.signal});
+        if (!resp.ok || resp.redirected) return;
+        const proof = await resp.json();
+        if (!activeTransfer(j) || j.probe !== controller || controller.signal.aborted || proof.ready !== true ||
+            proof.attempt !== j.attempt || !ipv4(proof.address) || (ipv4(host) && proof.address !== host)) return;
+        const destination = origin + '/#handoff=' + j.ticket;
+        stopTransfer(); token = ''; showRecovery(j.host, proof.address, false); $('repair').hidden = true;
+        say('switchHint', '手机已连回同一网络。若页面未自动打开，可点下方地址重新配对。');
+        say('wifiMsg', '已确认设备接入路由器，正在打开手机管理…');
+        try { location.replace(destination); }
+        catch { say('wifiMsg', '已确认设备接入路由器，请从下方入口打开手机管理。'); }
+      } catch { /* An unreachable host, blocked probe or different device gives no confirmation. */ }
+    }));
+  } finally {
+    clearTimeout(timeout);
+    if (transfer === j && j.probe === controller) {
+      j.probe = null; j.manualProbe = false; $('checkLan').disabled = false;
+      if (manual) say('probeMsg', '尚未核对到设备。请确认手机网络，并允许浏览器访问局域网，或使用下方入口。');
+      j.probeTimer = setTimeout(() => checkLan(j), document.hidden ? 6000 : 3000);
+    }
+  }
+}
+$('checkLan').onclick = () => { if (transfer) void checkLan(transfer, true); };
 task('wifiForm', 'submit', 'wifiMsg', async () => {
+  if (!token || route !== 'ap' || submittingWifi || transfer || deviceTesting) return;
+  if (scanSending || scanState === 'scanning') { say('wifiMsg', '请等待扫描完成后再连接。'); return; }
   const ssid = $('ssid').value, password = $('pass').value;
   if (!ssid || bytes(ssid) > 32) throw new Error('网络名称须为 1–32 个字节。');
   const size = bytes(password);
   if (size && !(size >= 8 && size <= 63) && !/^[0-9a-fA-F]{64}$/.test(password)) throw new Error('密码须为 8–63 个字节或 64 位十六进制密钥。');
-  $('pass').value = '';
-  await api('wifi', {ssid, password});
-  say('wifiMsg', '已提交测试，结果将显示在无线网络状态中。'); await refreshLink();
+  linkVersion++; clearTimeout(linkTimer); if (linkController) linkController.abort();
+  submittingWifi = true; updateWifiControls();
+  $('handoffTools').hidden = true; say('wifiMsg', '正在提交连接请求…');
+  try {
+    const reply = await api('wifi', {ssid, password, handoff:true});
+    $('pass').value = '';
+    const host = localHostname(reply.lan_host) || lanHost;
+    if (reply.result !== 'testing' || !/^[A-Z2-9]{16}$/.test(reply.attempt) ||
+        !/^[A-Z2-9]{16}$/.test(reply.receipt) || !/^[A-Z2-9]{32}$/.test(reply.ticket)) {
+      token = ''; showRecovery(host, '', false); say('wifiMsg', '未取得本次自动交接信息，请在设备屏上确认结果。'); return;
+    }
+    const started = Date.now();
+    transfer = {attempt:reply.attempt, receipt:reply.receipt, ticket:reply.ticket, host, previous:lastSta, address:'', started, expires:started + 300000};
+    showRecovery(host, '', true); say('wifiMsg', '设备已受理，正在验证路由器连接并获取 IP。');
+    void pollAttempt(transfer); void checkLan(transfer);
+  } catch (err) {
+    if (err.status === 401) { showPairing('设备会话已结束，请重新配对后再提交。'); return; }
+    if (err.status) throw new Error(`提交失败。${err.message}`);
+    token = ''; $('pass').value = ''; showRecovery(lanHost, '', false);
+    say('wifiMsg', '未收到受理确认，请在设备屏上查看结果。若热点仍开启，可连回热点重新配对。');
+  } finally { submittingWifi = false; updateWifiControls(); scheduleLink(1200); }
 });
-task('pairForm', 'submit', 'pairMsg', async () => {
-  const {token:paired} = await api('pair', {code:$('pairCode').value.trim().toUpperCase()});
-  token = paired;
-  const cfg = await api('config');
-  applySettings(cfg); applyWatch(cfg);
+function showPairing(message) {
+  stopTransfer(); clearTimeout(linkTimer); token = ''; route = ''; linkVersion++; fromHandoff = false;
+  deviceTesting = scanSending = scanRejected = false; lanHost = lastSta = ''; showScan('idle', []); clearSearch(true);
+  $('wifiForm').reset(); $('pairCode').value = '';
+  $('management').hidden = $('dashboard').hidden = $('wifi').hidden = $('handoffTools').hidden = $('retryLink').hidden = true;
+  $('pairPanel').hidden = false; say('connection', '手机管理'); say('pairMsg', message);
+  for (const id of ['wifiMsg', 'watchMsg', 'configMsg', 'calendarMsg']) say(id, '');
+  say('joinWifi', '测试并保存连接');
+}
+$('repair').onclick = () => showPairing('请确认手机已连回本设备热点，再输入设备屏上的配对码。');
+async function enterSession(paired, handedOff) {
+  if (typeof paired !== 'string' || !paired) throw new Error('未取得设备会话，请重新配对。');
+  token = paired; fromHandoff = handedOff; linkVersion++;
   $('pairCode').value = ''; $('pairPanel').hidden = true; $('management').hidden = false;
-  await refreshLink();
+  say('connection', '正在读取设备状态…'); await refreshLink();
+}
+task('pairForm', 'submit', 'pairMsg', async () => {
+  const reply = await api('pair', {code:$('pairCode').value}, {anonymous:true}); await enterSession(reply.token, false);
 });
-setInterval(() => { if (!document.hidden) refreshLink(); }, 3000);
+async function redeemHandoff() {
+  if (!location.hash.startsWith('#handoff=')) return;
+  const ticket = location.hash.slice(9);
+  history.replaceState(null, '', location.pathname);
+  if (!/^[A-Z2-9]{32}$/.test(ticket)) { showPairing('交接信息无效，请使用设备屏上的配对码。'); return; }
+  $('pairPanel').hidden = true; say('connection', '正在确认局域网交接…');
+  try { const reply = await api('handoff', {ticket}, {anonymous:true}); await enterSession(reply.token, true); }
+  catch { showPairing('本次交接未能完成，请使用设备屏上的四位码配对。'); }
+}
+function resumeNetwork() {
+  if (document.hidden) return;
+  if (transfer) { const j = transfer; void pollAttempt(j); void checkLan(j); }
+  else void refreshLink();
+}
+document.addEventListener('visibilitychange', resumeNetwork);
+window.addEventListener('online', resumeNetwork);
+void redeemHandoff();
 </script></html>

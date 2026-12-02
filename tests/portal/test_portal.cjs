@@ -1,0 +1,195 @@
+// Run with node --test tests/portal/test_portal.cjs. All device traffic stays in memory.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '../../main/portal.html'), 'utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const token = 'X'.repeat(32), attempt = 'A'.repeat(16), receipt = 'R'.repeat(16), ticket = 'T'.repeat(32);
+const host = 'a-board-001122334455.local', current = '192.168.2.81', previous = '192.168.8.41';
+const stock = {symbol:'sh600519', kind:0, name:'贵州茅台'};
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const reply = (body, status = 200) => ({ok:status >= 200 && status < 300, status,
+  json:async () => body, text:async () => typeof body === 'string' ? body : JSON.stringify(body)});
+
+function page({ap = true, hash = '', hidden = false, handle} = {}) {
+  const nodes = new Map(), timers = new Map(), requests = [], destinations = [];
+  let nextTimer = 0, now = 0;
+  function element() {
+    return {children:[], events:{}, dataset:{}, value:'', textContent:'', hidden:false, disabled:false,
+      addEventListener(type, fn) { this.events[type] = fn; },
+      append(...children) { for (const child of children) { child.parentElement = this; this.children.push(child); if (child.id) nodes.set(child.id, child); } },
+      replaceChildren(...children) { this.children = []; this.append(...children); },
+      get lastElementChild() { return this.children.at(-1); },
+      add(option) { if (!this.children.length) this.value = String(option.value); this.append(option); },
+      setAttribute(key, value) { this[key] = value; }, removeAttribute(key) { delete this[key]; },
+      reset() {}, focus() {}};
+  }
+  for (const [,id, attrs] of html.matchAll(/<[a-z][a-z0-9]*\b[^>]*?\bid="([\w-]+)"([^>]*)>/gi)) {
+    const node = element(); node.hidden = /\bhidden\b/.test(attrs); nodes.set(id, node);
+  }
+  const get = id => nodes.get(id);
+  const link = {on_ap:ap, wifi_configured:true, link:'online', result:'idle', sta:previous, ap:ap ? '192.168.4.1' : '',
+    lan_host:host, scan_state:'ready', networks:['工作室 2.4G', '访客']};
+  const cfg = {watch:[], mode:0, edge:0, top:0, left:1, right:2, source:0, sort:0, dim:0, green:0, sleep:0, brightness:90, refresh:10};
+  const location = {hash, pathname:'/', replace:url => destinations.push(url)};
+  const clock = class extends Date { static now() { return now; } };
+  const context = vm.createContext({document:{hidden, createElement:element, getElementById:get, addEventListener() {}},
+    window:{addEventListener() {}}, location, history:{replaceState() {location.hash = '';}}, confirm:() => true,
+    Option:class { constructor(text, value) { this.text = text; this.value = value; } }, Date:clock, AbortController, TextEncoder, TextDecoder,
+    setTimeout(fn, ms) { timers.set(++nextTimer, {fn, ms}); return nextTimer; }, clearTimeout:id => timers.delete(id),
+    async fetch(url, opts) {
+      const body = opts.body && JSON.parse(opts.body);
+      const r = {url, opts, body, hash:location.hash}; requests.push(r);
+      const custom = handle && await handle(r); if (custom) return custom;
+      if (url === '/api/pair') return reply({token});
+      if (url === '/api/link') return reply({...link});
+      if (url === '/api/config') return reply(body ? {} : cfg);
+      if (url === '/api/scan') return reply({});
+      if (url === '/api/wifi') return reply({result:'testing', lan_host:host, attempt, receipt, ticket}, 202);
+      if (url === '/api/handoff-status') return reply({on_ap:true, result:'testing', attempt, sta:''});
+      if (url.endsWith('/api/handoff-ready')) return reply({ready:false});
+      throw Error(`Unexpected request ${url}`);
+    }});
+  vm.runInContext(script, context);
+  const event = (id, type, submitter) => get(id).events[type]({preventDefault() {}, submitter});
+  return {get, link, requests, destinations, event, pair:() => event('pairForm','submit'),
+    async tick(ms) { const pair = [...timers].find(([,v]) => v.ms === ms); assert.ok(pair, `timer ${ms}`); timers.delete(pair[0]); await pair[1].fn(); await flush(); },
+    setTime(ms) { now = ms; }};
+}
+
+test('AP entry, refresh and scans preserve the editable SSID', async () => {
+  let rejectScan = false;
+  const p = page({hidden:true, handle:r => r.url === '/api/scan' && rejectScan ? reply('busy',409) : null});
+  await p.pair();
+  assert.equal(p.get('dashboard').hidden, true); assert.equal(p.get('wifiForm').hidden, false);
+  assert.ok(!p.requests.some(r => r.url === '/api/config'));
+  const first = p.get('networks').children[0]; first.onclick();
+  assert.equal(p.get('ssid').value, '工作室 2.4G');
+  await p.get('retryLink').onclick(); assert.equal(p.get('networks').children[0], first);
+  p.get('ssid').value = '手工名称'; await p.event('ssid','input');
+  p.link.scan_state = 'scanning'; await p.get('scan').onclick(); await flush();
+  assert.equal(p.get('networks').children.length, 0); assert.equal(p.get('joinWifi').disabled, true);
+  assert.equal(p.get('wifiFields').disabled, false); assert.equal(p.get('ssid').value,'手工名称');
+  Object.assign(p.link, {scan_state:'ready', networks:[]}); await p.get('retryLink').onclick();
+  assert.match(p.get('scanMsg').textContent,/未发现/); assert.equal(p.get('joinWifi').disabled,false);
+  for (const refused of [false,true]) { rejectScan = refused; p.link.scan_state = 'error'; await p.get('scan').onclick(); await flush(); assert.match(p.get('scanMsg').textContent,/扫描失败/); }
+  rejectScan = false; Object.assign(p.link, {scan_state:'ready', networks:['新网络']}); await p.get('scan').onclick(); await flush();
+  assert.equal(p.get('networks').children.length,1); assert.equal(p.get('ssid').value,'手工名称');
+});
+
+test('only visible orientation parameters reach config patches', async () => {
+  const p = page({ap:false}); await p.pair();
+  assert.equal(p.get('dashboard').hidden,false); assert.equal(p.get('setup').hidden,false);
+  const mode = p.get('cfg-mode'), fixed = p.get('cfg-edge'), left = p.get('cfg-left');
+  assert.equal(fixed.parentElement.hidden,false); assert.equal(left.parentElement.hidden,true);
+  fixed.value = '3'; mode.value = '1'; await p.event('cfg-mode','change');
+  assert.ok(fixed.disabled && left.disabled); await p.event('configForm','submit');
+  assert.deepEqual(p.requests.at(-1).body,{base:{mode:0},set:{mode:1}});
+  mode.value = '2'; await p.event('cfg-mode','change'); left.value = '0';
+  assert.equal(left.parentElement.hidden,false); assert.equal(fixed.parentElement.hidden,true);
+  await p.event('configForm','submit'); assert.deepEqual(p.requests.at(-1).body,{base:{mode:1,left:1},set:{mode:2,left:0}});
+});
+
+test('explicit search discards older responses, fills, synchronizes and guards duplicates', async () => {
+  let finishOld;
+  const p = page({ap:false, handle: r => {
+    if (r.url !== '/api/search') return;
+    if (r.body.q === '迟到') return new Promise(resolve => { finishOld = resolve; });
+    if (r.body.q === '故障') return reply('busy',503);
+    return reply({source:r.body.q === '600519' ? 'local' : 'online',items:r.body.q === '无结果' ? [] : [stock]});
+  }}); await p.pair();
+  function search(q) { p.get('query').value = q; p.event('query','input'); return p.event('searchForm','submit'); }
+  const old = search('迟到'); await search('600519'); finishOld(reply({source:'online',items:[]})); await old;
+  assert.match(p.get('searchMsg').textContent,/本地/); p.get('candidates').children[0].onclick();
+  assert.deepEqual(['market','code','alias'].map(id => p.get(id).value),['sh','600519','贵州茅台']); assert.equal(p.get('kind').selectedIndex,0);
+  await p.event('securityForm','submit',p.get('applySecurity')); assert.deepEqual(p.requests.at(-1).body.set.watch,[stock]);
+  await search('贵州'); p.get('candidates').children[0].onclick(); await p.event('securityForm','submit',p.get('applySecurity'));
+  assert.match(p.get('watchMsg').textContent,/已在名单/); assert.equal(p.requests.filter(r => r.url === '/api/config' && r.body).length,1);
+  await search('无结果'); assert.match(p.get('searchMsg').textContent,/没有匹配/);
+  await search('故障'); assert.match(p.get('searchMsg').textContent,/服务暂不可用/);
+});
+
+async function submitWifi(p) { await p.pair(); p.get('ssid').value = '工作室'; p.get('pass').value = '12345678'; await p.event('wifiForm','submit'); await flush(); }
+function checkProofRequest(r) {
+  assert.equal(new URL(r.url).search,''); assert.equal(r.opts.mode,'cors'); assert.equal(r.opts.credentials,'omit');
+  assert.equal(r.opts.redirect,'error'); assert.equal(r.opts.referrerPolicy,'no-referrer'); assert.equal(r.opts.headers,undefined); assert.equal(r.body,undefined);
+}
+
+test('lost AP or wrong device stays unconfirmed, confirmed failure allows retry', async () => {
+  let status = 'lost';
+  const p = page({handle:r => {
+    if (r.url === '/api/handoff-status') {
+      assert.deepEqual({...r.opts.headers},{'X-Handoff-Receipt':receipt});
+      if (status === 'lost') throw Error('AP unavailable');
+      return reply({on_ap:true, result:'failed', attempt:status === 'own failure' ? attempt : 'Z'.repeat(16), sta:previous});
+    }
+    if (r.url.endsWith('/api/handoff-ready')) { checkProofRequest(r); return reply({ready:true,attempt:'Z'.repeat(16),address:previous}); }
+  }});
+  await submitWifi(p); assert.equal(p.destinations.length,0); assert.match(p.get('wifiMsg').textContent,/尚未确认/);
+  assert.match(p.get('manualLan').href,/\.local\/$/); assert.equal(p.get('manualIP').hidden,true);
+  await p.get('checkLan').onclick(); await flush(); assert.equal(p.destinations.length,0);
+  status = 'wrong'; await p.tick(2500); assert.ok(p.get('wifiFields').disabled);
+  status = 'own failure'; await p.tick(2500); assert.equal(p.get('wifiFields').disabled,false);
+  assert.match(p.get('wifiMsg').textContent,/连接失败/); assert.equal(p.get('ssid').value,'工作室');
+  assert.equal(p.get('handoffTools').hidden,true); assert.equal(p.requests.filter(r => r.url === '/api/link').length,1);
+});
+
+test('matched AP receipt and matched anonymous LAN proof hand off only to the responding origin', async () => {
+  let saved = false;
+  const p = page({handle:r => {
+    if (r.url === '/api/handoff-status') return reply({on_ap:true, attempt, result:saved ? 'saved' : 'testing', sta:saved ? current : previous});
+    if (r.url === '/api/handoff-ack') { assert.deepEqual(r.body,{receipt}); assert.equal(r.opts.headers['X-Dashboard-Token'],undefined); throw Error('ack lost'); }
+    if (r.url.endsWith('/api/handoff-ready')) {
+      checkProofRequest(r); return reply({ready:saved && new URL(r.url).hostname === current, attempt, address:current});
+    }
+  }});
+  await submitWifi(p); assert.equal(p.destinations.length,0);
+  assert.deepEqual(p.requests.find(r => r.url === '/api/wifi').body,{ssid:'工作室',password:'12345678',handoff:true});
+  saved = true; await p.tick(350); assert.deepEqual(p.destinations,[`http://${current}/#handoff=${ticket}`]);
+  assert.equal(p.get('manualIP').href,`http://${current}/`); assert.equal(p.get('manualLan').href,`http://${host}/`);
+  const postSubmit = p.requests.slice(p.requests.findIndex(r => r.url === '/api/wifi') + 1);
+  assert.ok(postSubmit.every(r => !r.opts.headers?.['X-Dashboard-Token'] && !r.url.includes(ticket)));
+});
+
+test('a user-initiated check supersedes an in-flight probe and ignores its later result', async () => {
+  const probes = [];
+  const p = page({handle:r => {
+    if (r.url.endsWith('/api/handoff-ready')) return new Promise(resolve => probes.push({r,resolve}));
+  }});
+  await submitWifi(p);
+  const old = probes.splice(0); assert.equal(old.length,2);
+  p.get('checkLan').onclick(); await flush();
+  assert.ok(old.every(({r}) => r.opts.signal.aborted)); assert.equal(probes.length,2);
+  p.get('checkLan').onclick(); assert.equal(probes.length,2);
+  for (const {resolve} of old) resolve(reply({ready:true,attempt,address:previous}));
+  await flush(); assert.equal(p.destinations.length,0);
+  for (const {r,resolve} of probes) resolve(reply({ready:r.url.includes(host),attempt,address:current}));
+  await flush(); assert.deepEqual(p.destinations,[`http://${host}/#handoff=${ticket}`]);
+});
+
+test('a missing acceptance is unconfirmed and no management credential is retried at the old IP', async () => {
+  const p = page({handle:r => { if (r.url === '/api/wifi') throw Error('acceptance lost'); }});
+  await submitWifi(p); assert.match(p.get('wifiMsg').textContent,/未收到受理确认/); assert.equal(p.get('repair').hidden,false);
+  const count = p.requests.length; await p.get('retryLink').onclick(); assert.equal(p.requests.length,count);
+  assert.equal(p.destinations.length,0); assert.equal(p.get('manualLan').href,`http://${host}/`);
+});
+
+test('expired attempts retain safe manual entries and stop using the old session', async () => {
+  const p = page(); await submitWifi(p); p.setTime(300001); await p.get('checkLan').onclick();
+  assert.equal(p.get('checkLan').hidden,true); assert.equal(p.get('repair').hidden,false); assert.match(p.get('wifiMsg').textContent,/过期/);
+  const previousCount = p.requests.length; await p.get('retryLink').onclick(); assert.equal(p.requests.length,previousCount);
+  p.get('repair').onclick(); assert.equal(p.get('pairPanel').hidden,false);
+});
+
+test('LAN redemption scrubs the fragment before any request and falls back to pairing on replay', async () => {
+  for (const accepted of [true,false]) {
+    const p = page({ap:false,hash:'#handoff='+ticket,handle:r => r.url === '/api/handoff' ? reply(accepted ? {token} : {},accepted ? 200 : 409) : null});
+    await flush(); const first = p.requests[0]; assert.equal(first.hash,''); assert.equal(first.url,'/api/handoff');
+    assert.deepEqual(first.body,{ticket}); assert.equal(first.opts.mode,'same-origin'); assert.equal(first.opts.headers['X-Dashboard-Token'],undefined);
+    assert.equal(p.get('pairPanel').hidden,accepted); assert.equal(p.get('dashboard').hidden,!accepted);
+    if (accepted) assert.match(p.get('connection').textContent,/配网成功/);
+  }
+});
