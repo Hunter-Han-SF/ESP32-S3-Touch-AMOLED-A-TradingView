@@ -9,7 +9,11 @@
   body{min-height:100vh;font-family:"Bahnschrift","DIN Alternate","Microsoft YaHei UI","PingFang SC","Noto Sans SC","Source Han Sans SC","Segoe UI",sans-serif;}
   #asb-root{min-height:100vh;justify-content:flex-start;background:radial-gradient(circle,rgba(255,255,255,.07) 1px,transparent 1.2px) 0 0/18px 18px;}
   .asb-tools{display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 16px 28px;font-size:13px;color:#9a9aa4;}
-  .asb-tools .seg{display:inline-flex;background:#141419;border-radius:12px;padding:3px;}
+  .asb-tools{width:min(100%,600px);}
+  .asb-tools .control-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 10px;}
+  .asb-tools .seg{display:inline-flex;flex-wrap:wrap;justify-content:center;background:#141419;border-radius:12px;padding:3px;}
+  .asb-tools .control-row .seg button{padding:0 10px;}
+  .asb-tools #asb-align{border:1px solid #46464e;background:#1d1d24;color:#f2f2f4;border-radius:9px;padding:6px 12px;font:inherit;cursor:pointer;}
   .asb-tools .seg button{height:32px;padding:0 14px;border:0;border-radius:9px;background:none;color:#9a9aa4;font:inherit;font-size:14px;cursor:pointer;}
   .asb-tools .seg button[aria-pressed="true"]{background:#1d1d24;color:#f2f2f4;}
   .asb-tools .seg button:focus-visible{outline:2px solid #f2f2f4;outline-offset:2px;}
@@ -55,7 +59,24 @@
 }
 #asb-root *,#asb-root *::before,#asb-root *::after{box-sizing:border-box;}
 #asb-root[data-color-mode="green-up"]{--asb-up:#0ecb81;--asb-down:#f6465d;}
-#asb-root .asb-scale{transform-origin:top left;width:508px;max-width:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:50px;}
+#asb-root .asb-frame{position:relative;width:min(100%,584px,calc(100svh - 36px));aspect-ratio:584/612;overflow:clip;}
+#asb-root .asb-scale{position:absolute;inset:0 auto auto 0;transform-origin:top left;width:584px;display:flex;flex-direction:column;align-items:center;gap:39px;padding-top:50px;}
+#asb-root .asb-device{transform:rotate(var(--case-angle,0deg));}
+#asb-root .asb-screen{transform:rotate(var(--panel-angle,0deg));touch-action:none;user-select:none;-webkit-user-select:none;}
+#asb-root .asb-pscroll,#asb-root .asb-dscroll{touch-action:none;}
+#asb-root .asb-usb{position:absolute;bottom:-5px;left:calc(50% - 20px);width:40px;height:10px;background:#333438;border:2px solid #999993;border-radius:5px;}
+#asb-root .asb-usb::after{content:'USB-C';position:absolute;top:9px;width:54px;left:-9px;text-align:center;font-size:12px;color:var(--asb-fg-2);}
+#asb-root[data-case-side] .asb-keybar{display:none;}
+#asb-root .asb-chart .probe text{fill:var(--asb-fg);paint-order:stroke;stroke:#000;stroke-width:4px;stroke-linejoin:round;}
+#asb-root .asb-chart .probe path{fill:none;stroke:var(--asb-accent);stroke-dasharray:3 2;}
+#asb-root .asb-orient label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:52px;border-bottom:1px solid var(--asb-line);font-size:18px;}
+#asb-root .asb-orient select{font:inherit;font-size:15px;background:var(--asb-surface);border:0;border-radius:6px;padding:7px;color:var(--asb-fg);color-scheme:dark;}
+#asb-root .asb-orient [hidden]{display:none;}
+#asb-root .asb-orient .confirm{height:40px;color:var(--asb-accent);}
+#asb-root .asb-key-guide{display:flex;gap:8px;margin:8px 0;color:var(--asb-fg-2);font-size:13px;}
+#asb-root .asb-key-guide[data-edge="left"]{flex-direction:column-reverse;align-items:flex-start;}
+#asb-root .asb-key-guide[data-edge="right"]{flex-direction:column;align-items:flex-end;}
+#asb-root .asb-key-guide[data-edge="bottom"]{flex-direction:row-reverse;}
 #asb-root .asb-device{position:relative;width:508px;height:508px;padding:14px;border-radius:78px;background:var(--asb-case);box-shadow:0 24px 48px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.08),inset 0 2px 0 rgba(255,255,255,.7);}
 #asb-root .asb-key{position:absolute;top:-33px;width:46px;height:44px;margin:0;padding:0;border:0;background:transparent;cursor:pointer;}
 #asb-root .asb-key::before{content:"";position:absolute;left:0;right:0;bottom:0;height:24px;border-radius:7px 7px 0 0;background:var(--asb-keycap);box-shadow:inset 0 -1px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.6);transition:transform var(--asb-d-fast) var(--asb-ease),background var(--asb-d-fast) var(--asb-ease);}
@@ -86,7 +107,8 @@
 #asb-root .asb-ico{width:18px;height:18px;flex:none;}
 #asb-root .asb-ico path,#asb-root .asb-ico rect,#asb-root .asb-ico circle{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
 #asb-root .asb-ico .fill{fill:currentColor;stroke:none;}
-#asb-root .asb-pages{position:absolute;top:52px;bottom:80px;left:0;right:0;overflow:hidden;z-index:1;}
+/* 翻页由轨道位移控制。外框只裁切，避免原生选择框获得焦点时带动外框横滚。 */
+#asb-root .asb-pages{position:absolute;top:52px;bottom:80px;left:0;right:0;overflow:clip;z-index:1;}
 #asb-root .asb-track{display:flex;height:100%;width:2400px;transition:transform var(--asb-d-screen) var(--asb-ease);}
 #asb-root .asb-page{width:480px;height:100%;overflow:hidden;}
 #asb-root .asb-pscroll{height:100%;padding:0 var(--asb-safe-x);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;display:flex;flex-direction:column;}
@@ -219,8 +241,9 @@
 }
 </style>
 
-<div class="asb-scale">
+<div class="asb-frame"><div class="asb-scale">
   <div class="asb-device" data-od-id="device">
+    <span class="asb-usb" role="img" aria-label="USB-C 接口"></span>
     <button type="button" class="asb-key" data-key="io18" data-label="IO18" aria-label="IO18 键：短按翻页，长按回大盘"></button>
     <button type="button" class="asb-key" data-key="pwr" data-label="PWR" aria-label="电源键：短按亮灭屏，长按关机"></button>
     <button type="button" class="asb-key" data-key="boot" data-label="BOOT" aria-label="BOOT 键：短按返回，长按刷新"></button>
@@ -275,6 +298,13 @@
 
           <section class="asb-page" data-page="settings" data-od-id="page-settings" aria-label="设置页">
             <div class="asb-h"><h2>设置</h2></div>
+            <div class="asb-orient">
+              <label>方向模式<select id="asb-mode"></select></label>
+              <label id="asb-lock-row">固定键边<select id="asb-lock"></select></label>
+              <button type="button" class="confirm" id="asb-confirm" hidden>确认固定方向（10 秒后还原）</button>
+              <div id="asb-bindings" hidden></div>
+              <div class="asb-key-guide" aria-label="实体按键位置和功能"><span>IO18 翻页</span><span>PWR 亮灭</span><span>BOOT 返回</span></div>
+            </div>
             <div class="asb-set" id="asb-set"></div>
           </section>
         </div>
@@ -295,6 +325,20 @@
     </div>
   </div>
   <div class="asb-legend"><span>演示数据，非实时行情</span><span>480 × 480 · 圆角 64</span></div>
+</div></div>
+
+<div class="asb-tools" role="group" aria-label="原型模拟器">
+  <div class="control-row"><span id="asb-pose-label">实物摆放</span><div class="seg" id="asb-poses" role="group" aria-labelledby="asb-pose-label"></div></div>
+  <div class="control-row"><span id="asb-mode-label">方向模式</span><div class="seg" id="asb-modes" role="group" aria-labelledby="asb-mode-label"></div></div>
+  <p class="hint" id="asb-pose-status" role="status"></p>
+  <button type="button" id="asb-align" hidden>将当前摆放设为固定方向</button>
+  <div class="seg" role="group" aria-label="页面状态">
+    <button type="button" data-asb-state="normal" aria-pressed="true">正常</button>
+    <button type="button" data-asb-state="loading" aria-pressed="false">加载中</button>
+    <button type="button" data-asb-state="error" aria-pressed="false">数据源异常</button>
+    <button type="button" data-asb-state="empty" aria-pressed="false">空自选</button>
+  </div>
+  <p class="hint"><kbd>←</kbd><kbd>→</kbd> 切页 · <kbd>Enter</kbd> 进详情 · <kbd>Esc</kbd> 返回 · <kbd>K</kbd> IO18 · <kbd>B</kbd> BOOT · <kbd>P</kbd> 电源 · 长按图表拖动查值</p>
 </div>
 
 <script>
@@ -452,6 +496,11 @@
     if (Math.abs(Y(o.prev) - Y(o.iHigh)) > 12 && Math.abs(Y(o.prev) - Y(o.iLow)) > 12) text(svg, pw + 8, Y(o.prev) + 4, fmt(o.prev, d), 'start', 'var(--asb-fg-2)');
     text(svg, pw + 8, Y(o.iLow) + 4, fmt(o.iLow, d));
     text(svg, 0, H - 3, '09:30'); text(svg, pw / 2, H - 3, '11:30 / 13:00', 'middle'); text(svg, pw, H - 3, '15:00', 'end');
+    if (svg.id === 'asb-d-chart') svg.sampleAt = function (x) {
+      var i = Math.max(0, Math.min(N - 1, Math.round(x / pw * (N - 1))));
+      var minute = 570 + i + (i > 120 ? 90 : 0);
+      return { x: X(i), y: Y(s[i]), label: Math.floor(minute / 60) + ':' + ('0' + minute % 60).slice(-2) + '　' + fmt(s[i], d) };
+    };
     svg.setAttribute('aria-label', o.name + '分时走势：最高 ' + fmt(o.iHigh, d) + '，最低 ' + fmt(o.iLow, d) + '，昨收 ' + fmt(o.prev, d) + '（演示数据）');
   }
   function candleChart(svg, o, period) {
@@ -478,6 +527,10 @@
     [['MA5', k.ma5[n - 1], 'var(--asb-accent)'], ['MA10', k.ma10[n - 1], 'var(--asb-fg-2)'], ['MA20', k.ma20[n - 1], 'var(--asb-fg-2)']].forEach(function (m, i) { text(svg, i * 92, 12, m[0] + ' ' + fmt(m[1], d), 'start', m[2]); });
     text(svg, pw + 8, pt + 4, fmt(mx - pad, d)); text(svg, pw + 8, pt + ph + 4, fmt(mn + pad, d));
     text(svg, 0, H - 3, dates[0]); text(svg, pw / 2, H - 3, dates[Math.floor(dates.length / 2)], 'middle'); text(svg, pw, H - 3, dates[dates.length - 1], 'end');
+    svg.sampleAt = function (x) {
+      var i = Math.max(0, Math.min(n - 1, Math.floor(x / st))), bar = k.list[i];
+      return { x: X(i), y: Y(bar.c), label: dates[i] + '　开 ' + fmt(bar.o, d) + '　高 ' + fmt(bar.h, d) + '　低 ' + fmt(bar.l, d) + '　收 ' + fmt(bar.c, d) };
+    };
     svg.setAttribute('aria-label', o.name + period + 'K线，最近 60 根，收 ' + fmt(k.list[n - 1].c, d) + '（演示数据）');
   }
 
@@ -583,11 +636,12 @@
     if (!S.detail) return;
     var o = bySym[S.detail], d = o.dec || 2;
     detail.hidden = false;
+    var back = '<button type="button" class="ib" data-act="back" aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>';
     if (S.state === 'loading') {
-      detail.innerHTML = '<div class="asb-dscroll">' + srStatus('正在加载' + esc(o.name) + '行情') + '<div aria-hidden="true"><div class="asb-dh"><span></span><div><div class="ttl sk-t">' + esc(o.name) + '</div><div class="sub sk-t" style="display:inline-block;margin-top:6px">SH 600519</div></div><span></span></div><div class="asb-hero"><div class="p sk-t" style="display:inline-block">' + fmt(o.last, d) + '</div><div class="c sk-t" style="display:inline-block;margin-top:10px">+0.00　+0.00%</div></div><div class="sk-b" style="height:44px"></div><div class="sk-b" style="height:132px;margin-bottom:10px"></div><div class="asb-stats">' + '<div><div class="k sk-t">今开</div><div class="v sk-t" style="display:inline-block;margin-top:7px">0000.00</div></div>'.repeat(8) + '</div></div></div>';
+      detail.innerHTML = '<div class="asb-dscroll">' + srStatus('正在加载' + esc(o.name) + '行情') + '<div><div class="asb-dh">' + back + '<div aria-hidden="true"><div class="ttl sk-t">' + esc(o.name) + '</div><div class="sub sk-t" style="display:inline-block;margin-top:6px">SH 600519</div></div><span></span></div><div aria-hidden="true"><div class="asb-hero"><div class="p sk-t" style="display:inline-block">' + fmt(o.last, d) + '</div><div class="c sk-t" style="display:inline-block;margin-top:10px">+0.00　+0.00%</div></div><div class="sk-b" style="height:44px"></div><div class="sk-b" style="height:132px;margin-bottom:10px"></div><div class="asb-stats">' + '<div><div class="k sk-t">今开</div><div class="v sk-t" style="display:inline-block;margin-top:7px">0000.00</div></div>'.repeat(8) + '</div></div></div></div>';
       return;
     }
-    var head = '<div class="asb-dh"><button type="button" class="ib" data-act="back" aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><div><div class="ttl">' + esc(o.name) + '</div><div class="sub">' + o.sym.slice(0, 2) + ' ' + o.code + '</div></div>';
+    var head = '<div class="asb-dh">' + back + '<div><div class="ttl">' + esc(o.name) + '</div><div class="sub">' + o.sym.slice(0, 2) + ' ' + o.code + '</div></div>';
     if (S.state === 'error') {
       detail.innerHTML = '<div class="asb-dscroll">' + head + '<span></span></div><div class="asb-msg" style="min-height:calc(100% - 52px)" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.3"/></svg><h3>行情获取失败</h3><p>腾讯接口超时，正在切换新浪。已显示 14:31:05 的快照。</p><button type="button" class="act" data-act="retry">重试</button></div></div>';
       return;
@@ -638,6 +692,7 @@
   /* ---------- 导航与输入 ---------- */
   function go(i, instant) {
     S.index = ((i % PAGES.length) + PAGES.length) % PAGES.length;
+    if (PAGES[S.index] === 'settings') pageOnSettle = false;
     VIEWS[PAGES[S.index]].style.visibility = '';
     if (instant) { PAGES.forEach(function (p, k) { VIEWS[p].style.visibility = k === S.index ? '' : 'hidden'; }); track.style.transition = 'none'; }
     track.style.transform = 'translateX(' + (-S.index * 480) + 'px)';
@@ -647,6 +702,7 @@
   }
   function openDetail(sym) {
     if (!bySym[sym]) return;
+    pageOnSettle = false;
     S.detail = sym; S.period = '分时';
     detail.hidden = false; void detail.offsetWidth; detail.classList.add('is-open');
     $('#asb-pages').style.visibility = 'hidden'; dots.style.visibility = 'hidden';
@@ -666,7 +722,10 @@
     $$('.asb-seg button', detail).forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-per') === S.period)); });
     drawDetailChart();
   }
-  function toggleScreen() { S.off = !S.off; off.hidden = !S.off; }
+  function toggleScreen() {
+    S.off = !S.off; off.hidden = !S.off;
+    pageOnSettle = false; settlePose();
+  }
   function hit(key) {
     var k = $('.asb-key[data-key="' + key + '"]');
     if (k) { k.classList.add('is-down'); setTimeout(function () { k.classList.remove('is-down'); }, 130); }
@@ -683,10 +742,110 @@
   }
   var PAGES_CN = ['时钟', '大盘', '自选', '持仓', '设置'];
 
+  /* 机壳方向、已识别的姿态和固定键边分别记录；只有换边事件可以自动选页。 */
+  var angles = { top: 0, left: -90, right: 90, bottom: 180 };
+  var poses = { top: '按键在上', left: '按键在左', right: '按键在右', bottom: '按键在下', flat: '平放' };
+  var modes = { fixed: '固定方向', auto: '随摆放旋转', edge: '换边选页' };
+  var bindings = { left: 'market', right: 'watchlist', top: 'clock' };
+  var edgeNames = { left: '原左边', right: '原右边', top: 'USB-C 边' };
+  var fixedEdge = 'top', mode = 'fixed', preview = null, previewTimer;
+  var configKey = 'asb.prototype.orientation.v1';
+  try {
+    var config = JSON.parse(localStorage.getItem(configKey) || '{}');
+    if (Object.hasOwn(angles, config.fixed)) fixedEdge = config.fixed;
+    Object.keys(bindings).forEach(function (side) {
+      var page = config.bindings && config.bindings[side];
+      if (PAGES.includes(page) && page !== 'settings') bindings[side] = page;
+    });
+  } catch (_) { /* 本地文件或隐私窗口可只在本次预览中保存。 */ }
+  var pose = fixedEdge, caseSide = pose, stableSide = pose, pageOnSettle = false, settleTimer;
+  function saveOrientation() {
+    try { localStorage.setItem(configKey, JSON.stringify({ fixed: fixedEdge, bindings: bindings })); } catch (_) {}
+  }
+  function panelSide() { return mode === 'fixed' ? (preview || fixedEdge) : stableSide; }
+  function maySelectPage() { return !S.off && !S.detail && PAGES[S.index] !== 'settings'; }
+  function orientationButtons(container, values, attr) {
+    Object.keys(values).forEach(function (value) {
+      var button = document.createElement('button'); button.type = 'button';
+      button.dataset[attr] = value; button.textContent = values[value]; container.appendChild(button);
+    });
+  }
+  function renderOrientation() {
+    var panel = panelSide();
+    root.style.setProperty('--case-angle', angles[caseSide] + 'deg');
+    root.style.setProperty('--panel-angle', -angles[panel] + 'deg');
+    root.toggleAttribute('data-case-side', caseSide !== 'top' || panel !== 'top');
+    $('.asb-key-guide').dataset.edge = panel;
+    $('#asb-mode').value = mode; $('#asb-lock').value = preview || fixedEdge;
+    $('#asb-lock-row').hidden = mode !== 'fixed'; $('#asb-confirm').hidden = !preview;
+    $('#asb-bindings').hidden = mode !== 'edge';
+    $('#asb-align').hidden = mode !== 'fixed' || pose === 'flat' || pose === fixedEdge;
+    $$('[data-pose]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.pose === pose)); });
+    $$('[data-mode]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mode === mode)); });
+    var hint = '已锁定' + poses[panel] + '，可在设置中调整';
+    if (mode !== 'fixed') {
+      if (pose === 'flat') hint = '平放时保留上次识别的方向';
+      else if (mode === 'auto') hint = '摆放稳定后文字转正，保留当前页面';
+      else hint = Object.keys(bindings).map(function (side) { return poses[side] + ' → ' + PAGES_CN[PAGES.indexOf(bindings[side])]; }).join(' · ');
+    }
+    $('#asb-pose-status').textContent = hint;
+  }
+  function settlePose() {
+    clearTimeout(settleTimer);
+    if (pd) return;
+    if (pose !== 'flat') caseSide = pose;
+    renderOrientation();
+    if (mode === 'fixed' || S.off || pose === 'flat' || pose === stableSide) return;
+    settleTimer = setTimeout(function () {
+      stableSide = pose;
+      if (mode === 'edge' && pageOnSettle && maySelectPage() && bindings[pose]) go(PAGES.indexOf(bindings[pose]));
+      pageOnSettle = false; renderOrientation();
+    }, 600);
+  }
+  function setPose(side) {
+    if (pose === side) return;
+    pose = side; pageOnSettle = mode === 'edge' && maySelectPage(); settlePose();
+  }
+  function setMode(value) {
+    if (value === mode) return;
+    clearTimeout(previewTimer); preview = null;
+    if (mode === 'fixed') stableSide = fixedEdge;
+    mode = value; pageOnSettle = false; settlePose();
+  }
+  function confirmEdge(side) {
+    clearTimeout(previewTimer); preview = null; fixedEdge = side;
+    saveOrientation(); renderOrientation();
+  }
+  function initOrientation() {
+    orientationButtons($('#asb-poses'), poses, 'pose');
+    orientationButtons($('#asb-modes'), modes, 'mode');
+    Object.keys(modes).forEach(function (m) { $('#asb-mode').add(new Option(modes[m], m)); });
+    Object.keys(angles).forEach(function (side) { $('#asb-lock').add(new Option(poses[side], side)); });
+    Object.keys(bindings).forEach(function (side) {
+      var label = document.createElement('label'), select = document.createElement('select');
+      label.textContent = edgeNames[side] + '落桌';
+      PAGES.forEach(function (page, i) { if (page !== 'settings') select.add(new Option(PAGES_CN[i], page)); });
+      select.value = bindings[side]; select.onchange = function () {
+        bindings[side] = select.value; saveOrientation(); renderOrientation();
+      };
+      label.appendChild(select); $('#asb-bindings').appendChild(label);
+    });
+    $('#asb-poses').onclick = function (e) { if (e.target.dataset.pose) setPose(e.target.dataset.pose); };
+    $('#asb-modes').onclick = function (e) { if (e.target.dataset.mode) setMode(e.target.dataset.mode); };
+    $('#asb-mode').onchange = function () { setMode(this.value); };
+    $('#asb-lock').onchange = function () {
+      clearTimeout(previewTimer); preview = this.value === fixedEdge ? null : this.value;
+      renderOrientation();
+      if (preview) previewTimer = setTimeout(function () { preview = null; renderOrientation(); }, 10000);
+    };
+    $('#asb-confirm').onclick = function () { if (preview) confirmEdge(preview); };
+    $('#asb-align').onclick = function () { if (pose !== 'flat') confirmEdge(pose); };
+    renderOrientation();
+  }
+
   /* 点击代理 */
   root.addEventListener('click', function (e) {
     var t = e.target.closest('[data-sym],[data-act],[data-per],[data-go],[data-set],[data-key],#asb-sort,#asb-pf-edit,#asb-off');
-    if (S.swiped) { S.swiped = false; if (!(t && t.hasAttribute('data-key'))) { e.preventDefault(); e.stopPropagation(); return; } }
     if (!t) return;
     if (t.id === 'asb-off') { toggleScreen(); return; }
     if (t.hasAttribute('data-key')) { if (t.dataset.long) { delete t.dataset.long; return; } press(t.getAttribute('data-key'), false); return; }
@@ -706,29 +865,90 @@
     }
   });
 
-  /* 触摸滑动：左右切页；详情页右滑返回 */
+  /* 先还原为 480 × 480 的屏幕坐标，每次接触只认一个手势。 */
   var pd = null;
-  screen.addEventListener('pointerdown', function (e) { if (e.button !== 0) return; S.swiped = false; pd = { x: e.clientX, y: e.clientY }; });
-  screen.addEventListener('pointerup', function (e) {
-    if (!pd) return; var dx = e.clientX - pd.x, dy = e.clientY - pd.y; pd = null;
-    if (Math.abs(dx) < 60 || Math.abs(dy) > 50) return;
-    S.swiped = true;
-    if (S.detail) { if (dx > 0) closeDetail(); return; }
-    go(S.index + (dx < 0 ? 1 : -1));
+  function screenPoint(e) {
+    var r = screen.getBoundingClientRect();
+    var x = (e.clientX - r.left) * 480 / r.width, y = (e.clientY - r.top) * 480 / r.height;
+    switch ((angles[caseSide] - angles[panelSide()] + 360) % 360) {
+      case 90: return { x: y, y: 480 - x };
+      case 180: return { x: 480 - x, y: 480 - y };
+      case 270: return { x: 480 - y, y: x };
+      default: return { x: x, y: y };
+    }
+  }
+  function readChart(e) {
+    var svg = pd.chart;
+    if (!svg.isConnected) return;
+    var p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    var sample = svg.sampleAt(p.x);
+    if (!pd.probe) pd.probe = svgEl('g', { class: 'probe', 'pointer-events': 'none' }, svg);
+    pd.probe.replaceChildren();
+    svgEl('path', { d: 'M' + sample.x + ' 0v114 M0 ' + sample.y + 'h' + svg.viewBox.baseVal.width }, pd.probe);
+    text(pd.probe, 4, 14, sample.label);
+  }
+  screen.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || !e.isPrimary || pd) return;
+    clearTimeout(settleTimer); S.swiped = false;
+    var scroller = e.target.closest('.asb-pscroll,.asb-dscroll');
+    pd = { id: e.pointerId, start: screenPoint(e), kind: 'tap', button: e.target.closest('button,select,[role="button"]'),
+      scroller: scroller, scrollTop: scroller ? scroller.scrollTop : 0, chart: e.target.closest('#asb-d-chart') };
+    if (pd.chart && pd.chart.sampleAt) pd.hold = setTimeout(function () { pd.kind = 'probe'; readChart(e); }, 450);
   });
-  screen.addEventListener('pointercancel', function () { pd = null; });
+  function movePointer(e) {
+    var point = screenPoint(e), dx = point.x - pd.start.x, dy = point.y - pd.start.y;
+    if (pd.kind === 'tap' && Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
+      clearTimeout(pd.hold); pd.kind = Math.abs(dx) > 1.3 * Math.abs(dy) ? 'swipe' : 'scroll';
+    }
+    if (pd.kind === 'scroll' && pd.scroller) pd.scroller.scrollTop = pd.scrollTop - dy;
+    if (pd.kind === 'probe') readChart(e);
+    return point;
+  }
+  window.addEventListener('pointermove', function (e) { if (pd && e.pointerId === pd.id) movePointer(e); });
+  function endPointer(e) {
+    if (!pd || (e.type !== 'blur' && e.pointerId !== pd.id)) return;
+    clearTimeout(pd.hold);
+    if (e.type === 'pointerup') {
+      var point = movePointer(e), dx = point.x - pd.start.x, dy = point.y - pd.start.y;
+      var target = document.elementFromPoint(e.clientX, e.clientY);
+      S.swiped = pd.kind !== 'tap' || pd.button !== (target && target.closest('button,select,[role="button"]'));
+      if (!S.off && pd.kind === 'swipe' && Math.abs(dx) >= 60 && Math.abs(dx) > 1.3 * Math.abs(dy)) {
+        if (!S.detail) go(S.index + (dx < 0 ? 1 : -1));
+        else if (pd.start.x <= 28 && dx > 0) closeDetail();
+      }
+    } else S.swiped = true;
+    if (pd.probe) pd.probe.remove();
+    pd = null; settlePose();
+  }
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+  window.addEventListener('blur', endPointer);
+  screen.addEventListener('contextmenu', function (e) { if (e.target.closest('#asb-d-chart')) e.preventDefault(); });
+  screen.addEventListener('click', function (e) {
+    if (S.swiped && e.detail) { e.preventDefault(); e.stopPropagation(); }
+    S.swiped = false;
+  }, true);
+  screen.addEventListener('scroll', function () {
+    if (pose !== stableSide && !pd) settlePose();
+  }, true);
 
   /* 实体键：600ms 长按 */
   $$('.asb-key', root).forEach(function (k) {
     var timer = null;
-    k.addEventListener('pointerdown', function () { timer = setTimeout(function () { timer = null; k.dataset.long = '1'; press(k.getAttribute('data-key'), true); }, 600); });
+    k.addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      clearTimeout(timer); delete k.dataset.long;
+      timer = setTimeout(function () { timer = null; k.dataset.long = '1'; press(k.getAttribute('data-key'), true); }, 600);
+    });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { k.addEventListener(ev, function () { clearTimeout(timer); }); });
   });
   off.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleScreen(); } });
 
   /* 键盘等价操作（桌面浏览器预览用） */
   document.addEventListener('keydown', function (e) {
-    if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+    if (e.defaultPrevented || (e.target && /input|textarea|select/i.test(e.target.tagName))) return;
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button,[role="button"]')) return;
+    if (S.off && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); if (S.detail) nextPeriod(); else go(S.index + 1); return; }
     if (e.key === 'ArrowLeft') { e.preventDefault(); if (S.detail) closeDetail(); else go(S.index - 1); return; }
     if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); press('boot', false); return; }
@@ -767,14 +987,9 @@
   }
 
   /* ---------- 窄屏缩放 ---------- */
-  var scaleBox = $('.asb-scale');
-  function fit() {
-    var s = Math.min(1, (root.clientWidth - 8) / 508);
-    scaleBox.style.transform = 'scale(' + s + ')';
-    scaleBox.style.marginRight = (-(508 * (1 - s))) + 'px';
-    scaleBox.style.marginBottom = (-(scaleBox.scrollHeight * (1 - s))) + 'px';
-  }
-  if (window.ResizeObserver) new ResizeObserver(fit).observe(root); else window.addEventListener('resize', fit);
+  var frame = $('.asb-frame'), scaleBox = $('.asb-scale');
+  function fit() { scaleBox.style.transform = 'scale(' + frame.getBoundingClientRect().width / scaleBox.offsetWidth + ')'; }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(frame); else window.addEventListener('resize', fit);
 
   /* ---------- 初始化 ---------- */
   PAGES.forEach(function (p) { var v = VIEWS[p], w = document.createElement('div'); w.className = 'asb-pscroll'; while (v.firstChild) w.appendChild(v.firstChild); v.appendChild(w); });
@@ -782,6 +997,7 @@
   (location.hash || '').replace(/^#/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) h[p[0]] = decodeURIComponent(p[1] || ''); });
   if (h.color === 'green') root.setAttribute('data-color-mode', 'green-up');
   if (h.st) { S.state = h.st; S.pin = true; }
+  initOrientation();
   renderAll();
   go(PAGES.indexOf(h.p) >= 0 ? PAGES.indexOf(h.p) : HOME, true);
   if (h.s && bySym[h.s]) {
@@ -807,15 +1023,6 @@
 </script>
 </div>
 
-<div class="asb-tools" role="group" aria-label="原型状态控制">
-  <div class="seg" role="group" aria-label="页面状态">
-    <button type="button" data-asb-state="normal" aria-pressed="true">正常</button>
-    <button type="button" data-asb-state="loading" aria-pressed="false">加载中</button>
-    <button type="button" data-asb-state="error" aria-pressed="false">数据源异常</button>
-    <button type="button" data-asb-state="empty" aria-pressed="false">空自选</button>
-  </div>
-  <p class="hint"><kbd>←</kbd><kbd>→</kbd> 切页 · <kbd>Enter</kbd> 进详情 · <kbd>Esc</kbd> 返回 · <kbd>K</kbd> IO18 · <kbd>B</kbd> BOOT · <kbd>P</kbd> 电源 · 屏幕上可按住拖动</p>
-</div>
 <script>
 (function () {
   var root = document.getElementById('asb-root');

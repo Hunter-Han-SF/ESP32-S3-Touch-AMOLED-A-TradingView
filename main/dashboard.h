@@ -1,0 +1,87 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+#include "esp_err.h"
+
+#define DASH_WATCH_MAX 20
+#define DASH_QUOTES_MAX (DASH_WATCH_MAX + 3)
+#define DASH_POINTS_MAX 300
+#define DASH_NAME_LEN 64
+
+typedef enum { ASSET_STOCK, ASSET_INDEX, ASSET_ETF, ASSET_BOND } asset_kind_t;
+typedef enum { EDGE_TOP, EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM } key_edge_t;
+typedef enum { MODE_FIXED, MODE_ROTATE, MODE_EDGE_PAGES } orientation_mode_t;
+typedef enum { PAGE_CLOCK, PAGE_MARKET, PAGE_WATCH, PAGE_SETTINGS, PAGE_DETAIL } page_t;
+typedef enum { PERIOD_MINUTE, PERIOD_DAY, PERIOD_WEEK, PERIOD_MONTH } chart_period_t;
+typedef struct {
+    char symbol[10];  /* exchange prefix plus six digits, e.g. sh000001 */
+    char name[DASH_NAME_LEN];
+    asset_kind_t kind;
+} security_t;
+typedef struct {
+    uint32_t revision; /* increased by the store on a successful change */
+    security_t watch[DASH_WATCH_MAX];
+    uint8_t count;
+    key_edge_t edge;
+    orientation_mode_t mode;
+    page_t edge_page[4]; /* indexed by key_edge_t */
+    uint16_t refresh_sec, sleep_sec;
+    uint8_t brightness;
+    bool green_up, sort_by_change, dim_clock;
+    enum { SOURCE_AUTO, SOURCE_TENCENT, SOURCE_SINA } source_mode;
+} dash_config_t;
+typedef struct {
+    char symbol[10], source[12];
+    time_t asof, fetched;
+    double price, previous, open, high, low, amount, volume;
+    double bid[5], ask[5], bid_size[5], ask_size[5]; /* quantities in source-normalized units where supported */
+} quote_t;
+typedef struct {
+    char stamp[12];  /* HHMM or YYYY-MM-DD */
+    double open, close, high, low, volume, amount; /* cumulative intraday amount in CNY when known */
+} chart_point_t;
+typedef struct {
+    char symbol[10], date[12];
+    chart_period_t period;
+    bool adjusted;
+    size_t count;
+    time_t fetched;
+    chart_point_t points[DASH_POINTS_MAX];
+} chart_t;
+typedef struct {
+    bool online, setup_ap;
+    char address[24], ap_ssid[32], ap_password[20], pairing_code[16];
+} network_status_t;
+extern const security_t dash_indices[3];
+
+/* Shared configuration is copied under lock. save is all-or-nothing. */
+esp_err_t dash_store_init(void);
+void dash_config_get(dash_config_t *out);
+esp_err_t dash_config_save(const dash_config_t *cfg);
+/* Reject stale read/modify/write with ESP_ERR_INVALID_STATE. */
+esp_err_t dash_config_replace(const dash_config_t *expected, const dash_config_t *cfg);
+/* Read-only snapshots. Missing prices are signaled by false, missing numeric fields by NAN. */
+bool dash_quote_get(const char *symbol, quote_t *out);
+void dash_quote_put(const quote_t *quote);
+void dash_quotes_checkpoint(void);
+/* Scheduling and translated market stage (all timestamps in China local time). */
+void dash_data_start(void);
+void dash_data_view(page_t page, const security_t *selected, chart_period_t period, bool awake);
+void dash_data_refresh(void);
+bool dash_chart_get(const char *symbol, chart_period_t period, chart_t *out);
+const char *dash_market_stage(time_t now);
+const char *dash_data_status(void);
+/* Local networking + management. */
+esp_err_t dash_network_start(void);
+void dash_network_status(network_status_t *out);
+void dash_network_setup(void);
+/* Display and board inputs. */
+esp_err_t dash_ui_start(void);
+esp_err_t dash_board_start(void);
+void dash_board_orientation(key_edge_t edge);
+void dash_board_screen(bool on, uint8_t brightness);
+typedef enum { INPUT_NEXT, INPUT_HOME, INPUT_BACK, INPUT_REFRESH, INPUT_POWER, INPUT_EDGE } board_action_t;
+void dash_ui_input(board_action_t action, key_edge_t edge);
