@@ -1,0 +1,460 @@
+#include "network.h"
+#include "calendar.h"
+#include "lookup.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cJSON.h"
+#include "esp_http_server.h"
+#include "esp_timer.h"
+#include "lwip/sockets.h"
+
+extern const char portal_html[] asm("_binary_portal_html_start");
+static esp_netif_t *station, *access_point;
+static char bearer[33];    /* 160 random bits, never used in URLs, cookies or HTML */
+static int pair_failures;
+static int64_t next_pair;
+/* Handlers run serially on one HTTPD task. Keep large snapshots off its TLS lookup stack. */
+static dash_config_t snapshot;
+
+static uint32_t ipv4(const struct sockaddr_storage *addr)
+{
+    if (addr->ss_family == AF_INET) return ((const struct sockaddr_in *)addr)->sin_addr.s_addr;
+#if CONFIG_LWIP_IPV6
+    if (addr->ss_family == AF_INET6) {
+        const struct in6_addr *ip = &((const struct sockaddr_in6 *)addr)->sin6_addr;
+        if (IN6_IS_ADDR_V4MAPPED(ip)) {
+            uint32_t v4;
+            memcpy(&v4, ip->s6_addr + 12, sizeof(v4));
+            return v4;
+        }
+    }
+#endif
+    return 0;
+}
+
+/* Accept only a numeric device Host and a directly attached IPv4 peer. This also
+ * prevents a browser origin under someone else's DNS name from reading the API. */
+static esp_netif_t *local_interface(httpd_req_t *req)
+{
+    struct sockaddr_storage addr;
+    socklen_t len = sizeof(addr);
+    int fd = httpd_req_to_sockfd(req);
+    if (getsockname(fd, (struct sockaddr *)&addr, &len)) return NULL;
+    uint32_t local = ipv4(&addr);
+    len = sizeof(addr);
+    if (getpeername(fd, (struct sockaddr *)&addr, &len)) return NULL;
+    uint32_t peer = ipv4(&addr);
+    char host[32];
+    if (!local || !peer || httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return NULL;
+    char *port = strchr(host, ':');
+    if (port && strcmp(port, ":80")) return NULL;
+    if (port) *port = 0;
+    esp_netif_t *nets[] = {station, access_point};
+    for (unsigned i = 0; i < 2; ++i) {
+        esp_netif_ip_info_t info;
+        if (!esp_netif_is_netif_up(nets[i]) || esp_netif_get_ip_info(nets[i], &info) != ESP_OK ||
+            info.ip.addr != local || !info.netmask.addr || ((peer ^ local) & info.netmask.addr)) continue;
+        char expected[16];
+        snprintf(expected, sizeof(expected), IPSTR, IP2STR(&info.ip));
+        if (!strcmp(host, expected)) return nets[i];
+    }
+    return NULL;
+}
+
+static esp_err_t error(httpd_req_t *req, const char *status, const char *message)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_sendstr(req, message);
+    /* Close rather than letting HTTPD drain an unread oversized/unauthorized body. */
+    return ESP_FAIL;
+}
+
+static esp_err_t send_json(httpd_req_t *req, cJSON *json)
+{
+    char *text = json ? cJSON_PrintUnformatted(json) : NULL;
+    cJSON_Delete(json);
+    if (!text) return error(req, "503 Service Unavailable", "内存不足，请重试");
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(req, text);
+    network_wipe(text, strlen(text));
+    cJSON_free(text);
+    return err;
+}
+
+static bool equal_secret(const char *a, const char *b, size_t length)
+{
+    if (strlen(a) != length || strlen(b) != length) return false;
+    unsigned diff = 0;
+    for (size_t i = 0; i < length; ++i) diff |= (unsigned char)a[i] ^ (unsigned char)b[i];
+    return diff == 0;
+}
+
+static bool authorized(httpd_req_t *req)
+{
+    char value[sizeof(bearer)] = "";
+    bool ok = httpd_req_get_hdr_value_str(req, "X-Dashboard-Token", value, sizeof(value)) == ESP_OK &&
+              equal_secret(value, bearer, sizeof(bearer) - 1);
+    network_wipe(value, sizeof(value));
+    return ok;
+}
+
+/* Keep cJSON recursion bounded, including malformed input. Reject embedded NULs
+ * (literal and JSON-escaped), since config and credential APIs use C strings. */
+static bool bounded_json(const char *body, size_t len)
+{
+    unsigned depth = 0;
+    bool string = false;
+    for (size_t i = 0; i < len; ++i) {
+        char c = body[i];
+        if (!c) return false;
+        if (string && c == '\\') {
+            if (++i == len || !body[i] || (len - i >= 5 && !memcmp(body + i, "u0000", 5))) return false;
+        } else if (c == '"') string = !string;
+        else if (string && (unsigned char)c < 32) return false;
+        else if (!string && (c == '{' || c == '[')) { if (++depth > 6) return false; }
+        else if (!string && (c == '}' || c == ']')) { if (!depth--) return false; }
+    }
+    return depth == 0 && !string;
+}
+
+static cJSON *request_json(httpd_req_t *req, size_t max_size)
+{
+    char type[48];
+    if (httpd_req_get_hdr_value_str(req, "Content-Type", type, sizeof(type)) != ESP_OK ||
+        strcmp(type, "application/json")) {
+        error(req, "415 Unsupported Media Type", "需要 application/json"); return NULL;
+    }
+    size_t n = req->content_len;
+    if (!n || n > max_size) { error(req, "413 Content Too Large", "请求长度超限"); return NULL; }
+    char *body = malloc(n + 1);
+    if (!body) { error(req, "503 Service Unavailable", "内存不足"); return NULL; }
+    size_t used = 0;
+    int64_t deadline = esp_timer_get_time() + 5000000;
+    while (used < n && esp_timer_get_time() < deadline) {
+        int got = httpd_req_recv(req, body + used, n - used);
+        if (got <= 0) break;
+        used += got;
+    }
+    body[used] = 0;
+    cJSON *json = used == n && bounded_json(body, n) ? cJSON_ParseWithLengthOpts(body, n + 1, NULL, true) : NULL;
+    network_wipe(body, n + 1);
+    free(body);
+    if (!cJSON_IsObject(json)) {
+        cJSON_Delete(json);
+        error(req, used == n ? "400 Bad Request" : "408 Request Timeout", "请求不完整或格式无效");
+        return NULL;
+    }
+    return json;
+}
+
+static bool utf8_label(const char *s, size_t limit)
+{
+    if (!s || !*s || strlen(s) > limit) return false;
+    const unsigned char *p = (const unsigned char *)s;
+    bool visible = false;
+    while (*p) {
+        uint32_t cp = *p++;
+        unsigned more = 0;
+        uint32_t floor = 0;
+        if (cp >= 0xf0 && cp <= 0xf4) { more = 3; cp &= 7; floor = 0x10000; }
+        else if (cp >= 0xe0 && cp <= 0xef) { more = 2; cp &= 15; floor = 0x800; }
+        else if (cp >= 0xc2 && cp <= 0xdf) { more = 1; cp &= 31; floor = 0x80; }
+        else if (cp >= 0x80) return false;
+        while (more--) {
+            if ((*p & 0xc0) != 0x80) return false;
+            cp = (cp << 6) | (*p++ & 63);
+        }
+        if (cp < floor || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp < 32 ||
+            (cp >= 0x7f && cp <= 0x9f) || (cp >= 0x200b && cp <= 0x200f) ||
+            (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2060 && cp <= 0x206f) || cp == 0xfeff) return false;
+        if (cp != 32 && cp != 0xa0 && cp != 0x3000 && !(cp >= 0x2000 && cp <= 0x200a)) visible = true;
+    }
+    return visible;
+}
+
+static cJSON *item(const cJSON *obj, const char *key) { return cJSON_GetObjectItemCaseSensitive(obj, key); }
+static const char *string(const cJSON *obj, const char *key) { return cJSON_GetStringValue(item(obj, key)); }
+static bool integer(const cJSON *v, int low, int high)
+{
+    return cJSON_IsNumber(v) && v->valuedouble >= low && v->valuedouble <= high && v->valueint == v->valuedouble;
+}
+
+static bool symbol_ok(const char *s)
+{
+    if (!s || strlen(s) != 8 || s[0] != 's' || (s[1] != 'h' && s[1] != 'z')) return false;
+    for (int i = 2; i < 8; ++i) if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+}
+
+static cJSON *watch_json(const dash_config_t *cfg)
+{
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; arr && i < cfg->count; ++i) {
+        const security_t *sec = &cfg->watch[i];
+        cJSON *row = cJSON_CreateObject();
+        if (!row || !cJSON_AddStringToObject(row, "symbol", sec->symbol) ||
+            !cJSON_AddStringToObject(row, "name", sec->name) || !cJSON_AddNumberToObject(row, "kind", sec->kind) ||
+            !cJSON_AddItemToArray(arr, row)) { cJSON_Delete(row); cJSON_Delete(arr); return NULL; }
+    }
+    return arr;
+}
+
+static bool replace_watch(dash_config_t *cfg, const cJSON *arr)
+{
+    if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) > DASH_WATCH_MAX) return false;
+    cfg->count = 0;
+    memset(cfg->watch, 0, sizeof(cfg->watch));
+    const cJSON *row;
+    cJSON_ArrayForEach(row, arr) {
+        const char *symbol = string(row, "symbol"), *name = string(row, "name");
+        cJSON *kind = item(row, "kind");
+        if (!cJSON_IsObject(row) || cJSON_GetArraySize(row) != 3 || !symbol_ok(symbol) ||
+            !utf8_label(name, DASH_NAME_LEN - 1) || !integer(kind, ASSET_STOCK, ASSET_BOND)) return false;
+        for (int j = 0; j < cfg->count; ++j) if (!strcmp(symbol, cfg->watch[j].symbol)) return false;
+        security_t *sec = &cfg->watch[cfg->count++];
+        strcpy(sec->symbol, symbol);
+        strcpy(sec->name, name);
+        sec->kind = kind->valueint;
+    }
+    return true;
+}
+
+/* Single map for serializing and validating individual fields (including each physical edge).
+ * Booleans are 0/1 in this API so each field can have an integer old/new pair. */
+#define SETTINGS(X) \
+    X("edge", edge, EDGE_TOP, EDGE_BOTTOM) X("mode", mode, MODE_FIXED, MODE_EDGE_PAGES) \
+    X("top", edge_page[EDGE_TOP], PAGE_CLOCK, PAGE_WATCH) X("left", edge_page[EDGE_LEFT], PAGE_CLOCK, PAGE_WATCH) \
+    X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_WATCH) X("refresh", refresh_sec, 5, 30) \
+    X("sleep", sleep_sec, 0, 3600) X("brightness", brightness, 1, 100) X("green", green_up, 0, 1) \
+    X("sort", sort_by_change, 0, 1) X("dim", dim_clock, 0, 1) X("source", source_mode, SOURCE_AUTO, SOURCE_SINA)
+
+static cJSON *config_json(const dash_config_t *cfg)
+{
+    cJSON *obj = cJSON_CreateObject(), *watch = watch_json(cfg);
+    if (!obj || !watch || !cJSON_AddItemToObject(obj, "watch", watch)) {
+        cJSON_Delete(watch); cJSON_Delete(obj); return NULL;
+    }
+#define WRITE(key, field, low, high) if (!cJSON_AddNumberToObject(obj, key, cfg->field)) { cJSON_Delete(obj); return NULL; }
+    SETTINGS(WRITE)
+#undef WRITE
+    return obj;
+}
+
+static esp_err_t edit_field(dash_config_t *cfg, const char *key, const cJSON *old, const cJSON *next)
+{
+    if (!strcmp(key, "watch")) {
+        cJSON *actual = watch_json(cfg);
+        if (!actual) return ESP_ERR_NO_MEM;
+        bool same = cJSON_Compare(actual, old, true);
+        cJSON_Delete(actual);
+        if (!same) return ESP_ERR_INVALID_STATE;
+        return replace_watch(cfg, next) ? ESP_OK : ESP_ERR_INVALID_ARG;
+    }
+#define PATCH(name, field, low, high) \
+    if (!strcmp(key, name)) { \
+        if (!integer(next, low, high) || !integer(old, low, high)) return ESP_ERR_INVALID_ARG; \
+        if (old->valueint != cfg->field) return ESP_ERR_INVALID_STATE; \
+        cfg->field = next->valueint; return ESP_OK; \
+    }
+    SETTINGS(PATCH)
+#undef PATCH
+    return ESP_ERR_INVALID_ARG;
+}
+
+static esp_err_t save_config(httpd_req_t *req, cJSON *body)
+{
+    cJSON *base = item(body, "base"), *set = item(body, "set");
+    if (!cJSON_IsObject(base) || !cJSON_IsObject(set) || !set->child || cJSON_GetArraySize(body) != 2 ||
+        cJSON_GetArraySize(base) != cJSON_GetArraySize(set)) return error(req, "400 Bad Request", "设置格式无效");
+    dash_config_t *next = malloc(sizeof(*next));
+    if (!next) return error(req, "503 Service Unavailable", "内存不足");
+    esp_err_t result = ESP_ERR_INVALID_STATE;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        dash_config_get(&snapshot);
+        *next = snapshot;
+        const cJSON *v;
+        result = ESP_OK;
+        cJSON_ArrayForEach(v, set) {
+            if (item(set, v->string) != v || !item(base, v->string)) { result = ESP_ERR_INVALID_ARG; break; }
+            result = edit_field(next, v->string, item(base, v->string), v);
+            if (result != ESP_OK) break;
+        }
+        if (result != ESP_OK) break;
+        if (next->refresh_sec != 5 && next->refresh_sec != 10 && next->refresh_sec != 30) {
+            result = ESP_ERR_INVALID_ARG; break;
+        }
+        if (!memcmp(next, &snapshot, sizeof(snapshot))) break;
+        result = dash_config_replace(&snapshot, next);
+        if (result != ESP_ERR_INVALID_STATE) break;
+    }
+    free(next);
+    if (result == ESP_ERR_INVALID_STATE) return error(req, "409 Conflict", "同一项已被修改，请重新读取后再保存");
+    if (result == ESP_ERR_INVALID_ARG) return error(req, "400 Bad Request", "请检查市场、六位代码、名称、重复证券和设置范围");
+    if (result != ESP_OK) return error(req, "503 Service Unavailable", "未能保存，请重试");
+    dash_data_refresh();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{}");
+}
+
+static esp_err_t send_network(httpd_req_t *req, bool on_ap)
+{
+    portal_network_t link;
+    network_public_status(&link);
+    cJSON *obj = cJSON_CreateObject(), *names = cJSON_AddArrayToObject(obj, "networks");
+    bool ok = names && cJSON_AddStringToObject(obj, "sta", link.sta_ip) &&
+              cJSON_AddStringToObject(obj, "ap", link.ap_ip) && cJSON_AddBoolToObject(obj, "on_ap", on_ap) &&
+              cJSON_AddStringToObject(obj, "result", link.result) && cJSON_AddStringToObject(obj, "link", link.link) &&
+              cJSON_AddBoolToObject(obj, "scanning", link.scanning);
+    for (unsigned i = 0; ok && i < link.count; ++i) {
+        if (!utf8_label(link.networks[i], 32)) continue;
+        cJSON *name = cJSON_CreateString(link.networks[i]);
+        ok = name && cJSON_AddItemToArray(names, name);
+        if (!ok) cJSON_Delete(name);
+    }
+    if (!ok) { cJSON_Delete(obj); obj = NULL; }
+    return send_json(req, obj);
+}
+
+static esp_err_t preview(httpd_req_t *req, cJSON *body)
+{
+    const char *sym = string(body, "symbol");
+    if (!symbol_ok(sym)) return error(req, "400 Bad Request", "请选择沪深市场并输入六位代码");
+    cJSON *obj = cJSON_CreateObject();
+    if (obj) {
+        for (int i = 0; i < 3; ++i) {
+            if (!strcmp(sym, dash_indices[i].symbol)) cJSON_AddStringToObject(obj, "name", dash_indices[i].name);
+        }
+        dash_config_get(&snapshot);
+        for (int i = 0; i < snapshot.count && !item(obj, "name"); ++i) {
+            if (!strcmp(sym, snapshot.watch[i].symbol)) cJSON_AddStringToObject(obj, "name", snapshot.watch[i].name);
+        }
+        quote_t quote;
+        double price = 0;
+        time_t asof = 0;
+        if (dash_quote_get(sym, &quote) && isfinite(quote.price) && quote.price > 0) {
+            price = quote.price;
+            asof = quote.asof;
+        } else {
+            portal_network_t net;
+            network_public_status(&net);
+            char hex[129] = "";
+            if (net.sta_ip[0] && dash_lookup(sym, hex, &price, &asof) && hex[0])
+                cJSON_AddStringToObject(obj, "name_hex", hex);
+        }
+        if (isfinite(price) && price > 0 && asof > 0) {
+            cJSON_AddNumberToObject(obj, "price", price);
+            cJSON_AddNumberToObject(obj, "asof", (double)asof);
+        }
+    }
+    return send_json(req, obj);
+}
+
+static esp_err_t pair(httpd_req_t *req, cJSON *body)
+{
+    if (esp_timer_get_time() < next_pair) return error(req, "429 Too Many Requests", "尝试太频繁，请稍后再试");
+    network_status_t status;
+    dash_network_status(&status);
+    const char *code = string(body, "code");
+    bool match = code && equal_secret(code, status.pairing_code, 8);
+    network_wipe(&status, sizeof(status));
+    if (!match) {
+        if (++pair_failures >= 5) { next_pair = esp_timer_get_time() + 30000000; pair_failures = 0; }
+        return error(req, "403 Forbidden", "配对码有误，请查看设备屏幕");
+    }
+    pair_failures = 0;
+    cJSON *out = cJSON_CreateObject();
+    if (!cJSON_AddStringToObject(out, "token", bearer)) { cJSON_Delete(out); out = NULL; }
+    return send_json(req, out);
+}
+
+static esp_err_t handle(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    esp_netif_t *net = local_interface(req);
+    if (!net) return error(req, "403 Forbidden", "请在设备所在的局域网内打开屏幕上的 IP 地址");
+    if (strchr(req->uri, '?')) return error(req, "400 Bad Request", "请使用不带查询参数的设备地址");
+    if (!strcmp(req->uri, "/")) {
+        httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        httpd_resp_set_type(req, "text/html; charset=utf-8");
+        return httpd_resp_sendstr(req, portal_html);
+    }
+    bool pairing = !strcmp(req->uri, "/api/pair");
+    if (!pairing && !authorized(req)) return error(req, "401 Unauthorized", "请先输入屏幕上的配对码");
+    if (req->method == HTTP_GET) {
+        if (!strcmp(req->uri, "/api/link")) return send_network(req, net == access_point);
+        dash_config_get(&snapshot);
+        return send_json(req, config_json(&snapshot));
+    }
+    bool config = !strcmp(req->uri, "/api/config"), wifi = !strcmp(req->uri, "/api/wifi");
+    if (wifi && net != access_point) return error(req, "403 Forbidden", "请先连接设备的配网热点");
+    bool calendar = !strcmp(req->uri, "/api/calendar");
+    cJSON *body = request_json(req, config ? 12500 : calendar ? 6000 : 512);
+    if (!body) return ESP_FAIL;
+    esp_err_t err;
+    if (pairing) err = pair(req, body);
+    else if (config) err = save_config(req, body);
+    else if (calendar) {
+        cJSON *year = item(body, "year");
+        const char *dates = string(body, "dates");
+        esp_err_t result = dates && integer(year, 2027, 2099) ? calendar_import(year->valueint, dates) : ESP_ERR_INVALID_ARG;
+        httpd_resp_set_type(req, "application/json");
+        if (result == ESP_OK) err = httpd_resp_sendstr(req, "{}");
+        else if (result == ESP_ERR_INVALID_ARG) err = error(req, "400 Bad Request", "请检查年份和完整休市日期列表");
+        else err = error(req, "503 Service Unavailable", "日历未能保存，请重试");
+    }
+    else if (!strcmp(req->uri, "/api/preview")) err = preview(req, body);
+    else {
+        esp_err_t result = ESP_OK;
+        if (wifi) {
+            const char *ssid = string(body, "ssid"), *pw = string(body, "password");
+            result = ssid && pw ? network_try_wifi(ssid, pw) : ESP_ERR_INVALID_ARG;
+            if (pw) network_wipe(item(body, "password")->valuestring, strlen(pw));
+        } else if (!strcmp(req->uri, "/api/setup")) dash_network_setup();
+        else result = network_request_scan();
+        httpd_resp_set_type(req, "application/json");
+        if (result == ESP_OK) err = httpd_resp_sendstr(req, "{}");
+        else if (result == ESP_ERR_INVALID_ARG) err = error(req, "400 Bad Request", "请检查网络名称和密码长度");
+        else err = error(req, "409 Conflict", "设备忙，请稍后重试");
+    }
+    cJSON_Delete(body);
+    return err;
+}
+
+esp_err_t network_portal_start(esp_netif_t *sta, esp_netif_t *ap)
+{
+    station = sta; access_point = ap;
+    network_random_string(bearer, sizeof(bearer) - 1);
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.stack_size = 10240;
+    config.max_uri_handlers = 10;
+    config.max_req_hdr_len = 1536;
+    config.lru_purge_enable = true;
+    config.recv_wait_timeout = 3;
+    config.send_wait_timeout = 3;
+    httpd_handle_t server;
+    esp_err_t err = httpd_start(&server, &config);
+    if (err != ESP_OK) return err;
+    static const httpd_uri_t routes[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/pair", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/config", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/config", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/link", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/wifi", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/setup", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/scan", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/preview", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/calendar", .method = HTTP_POST, .handler = handle},
+    };
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); ++i) {
+        err = httpd_register_uri_handler(server, &routes[i]);
+        if (err != ESP_OK) { httpd_stop(server); return err; }
+    }
+    return ESP_OK;
+}

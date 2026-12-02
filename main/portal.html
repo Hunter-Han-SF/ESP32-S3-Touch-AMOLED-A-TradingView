@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A 股看板 · 手机管理</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,'Microsoft YaHei',sans-serif;color:#f2f2f4;background:#101014;--line:#38383f;--dim:#b8b8bf;--accent:#f0b90b}*{box-sizing:border-box}body{margin:0}main{max-width:44rem;margin:auto;padding:1.4rem 1rem 3rem}h1{margin:.2rem 0;font-size:1.85rem}h2{font-size:1.2rem;margin:0 0 .8rem}h3{font-size:1rem;margin:.8rem 0 .2rem}section{background:#1b1b21;padding:1rem;margin:1rem 0;border:1px solid var(--line);border-radius:.8rem}p{color:var(--dim);line-height:1.55}label{display:block;margin:.65rem 0;color:#ddd}input,select,button{font:inherit;min-height:2.75rem;padding:.48rem .7rem;border-radius:.45rem;border:1px solid #55555e;background:#24242d;color:inherit}input,select{width:100%;margin:.32rem 0 0}button{cursor:pointer}button.primary{background:var(--accent);color:#171301;border:0;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.row>label{flex:1;min-width:7rem}.row button{margin:.2rem 0}.muted,small{color:var(--dim)}[hidden]{display:none!important}.item{border-top:1px solid var(--line);padding:.65rem 0}.item strong{overflow-wrap:anywhere}.item .row{margin-top:.3rem}.chip{font-size:.9rem;min-height:2.5rem}.feedback{color:#ffd75b;min-height:1.45rem}#connection{font-size:.92rem}nav{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:1rem}nav a{color:var(--accent);padding:.5rem 0;margin-right:.5rem}input[type=checkbox]{width:1.2rem;min-height:1.2rem;vertical-align:middle;margin-right:.3rem}.actions{margin-top:1rem}.price{font-variant-numeric:tabular-nums}
+textarea{display:block;width:100%;margin-top:.4rem;padding:.6rem;background:#24242d;color:inherit;font:inherit;border:1px solid #55555e;border-radius:.45rem}summary{cursor:pointer;font-weight:650;padding:.5rem 0}header{border-left:.25rem solid var(--accent);padding-left:.85rem}fieldset{border:none;padding:0;margin:0}fieldset legend{margin-top:.8rem;font-weight:650}
+</style>
+<main><header><h1>A 股看板</h1><p id="connection">手机管理</p></header>
+<section id="pairPanel"><h2>连接看板</h2><form id="pairForm"><label>屏幕上的配对码<input id="pairCode" required maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button class="primary">配对</button><p class="feedback" id="pairMsg" role="status"></p></form></section>
+<div id="management" hidden><nav><a href="#watch">自选证券</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
+<section id="watch"><h2>自选证券 <small id="count"></small></h2><div id="list"></div><form id="securityForm"><h3 id="securityTitle">添加证券</h3><div class="row"><label>市场<select id="market"><option value="sh">沪 · 上海</option><option value="sz">深 · 深圳</option></select></label><label>品种<select id="kind"><option>股票</option><option>指数</option><option>ETF</option><option>转债</option></select></label><label>六位代码<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label></div><label>名称或别名<input id="alias" maxlength="63" required></label><p id="preview" class="price" role="status"></p><div class="row"><button type="button" id="lookup">预览</button><button id="applySecurity">加入列表</button><button type="button" id="cancelEdit" hidden>取消编辑</button></div></form><div class="actions row"><button id="saveWatch" class="primary">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div><p class="feedback" id="watchMsg" role="status"></p></section>
+<section id="settings"><h2>设备设置</h2><form id="configForm"><div id="fields"></div><div class="actions row"><button class="primary">保存设置</button><button type="button" id="reloadSettings">重新读取设置</button></div><p class="feedback" id="configMsg" role="status"></p></form></section>
+<section><details><summary>导入年度休市日历</summary><form id="calendarForm"><label>年份<input id="year" type="number" min="2027" max="2099" step="1" placeholder="2027" required></label><label>交易所公告中的全年休市日期<textarea id="dates" rows="4" maxlength="4700" required placeholder="每行一个 YYYY-MM-DD，也可用逗号分隔"></textarea></label><p>导入后会替换该年份的日历。周六、周日自动休市，其余未列出的工作日按交易日处理。</p><button class="primary">导入完整年度日历</button><p id="calendarMsg" class="feedback" role="status"></p></form></details></section>
+<section id="wifi"><h2>无线网络</h2><p id="wifiInfo"></p><button id="setup">开启配网热点</button><form id="wifiForm" hidden><label>2.4 GHz 网络名称<input id="ssid" list="networks" maxlength="32" autocomplete="off" required></label><datalist id="networks"></datalist><button type="button" id="scan">搜索附近网络</button><label>Wi-Fi 密码（开放网络留空）<input id="pass" type="password" maxlength="64" autocomplete="new-password"></label><button class="primary">测试并保存连接</button></form><p class="feedback" id="wifiMsg" role="status"></p></section></div></main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const say = (id, text) => { $(id).textContent = text; };
+const bytes = text => new TextEncoder().encode(text).length;
+const kinds = ['股票', '指数', 'ETF', '转债'];
+const fieldSpecs = [
+  ['edge', '固定方向', ['按键在上', '按键在左', '按键在右', '按键在下']],
+  ['mode', '方向模式', ['固定方向', '随摆放旋转', '换边选页']],
+  ...[['top','按键在上'], ['left','按键在左'], ['right','按键在右']].map(([key, label]) =>
+    [key, `换边选页 · ${label}`, ['时钟', '大盘', '自选']]),
+  ['refresh', '盘中行情刷新', [[5,'5 秒'],[10,'10 秒'],[30,'30 秒']]],
+  ['source', '快照来源', ['自动切换','腾讯','新浪']],
+  ['green', '涨跌配色', ['红涨绿跌','绿涨红跌']],
+  ['sort', '自选排序', ['手动顺序','涨幅降序']],
+  ['brightness', '亮度（1–100%）', null, 1, 100],
+  ['sleep', '自动熄屏（秒，0 为常亮）', null, 0, 3600],
+  ['dim', '低亮时钟', ['关闭','开启']]
+];
+let token = '', base = {}, watch = [], editing = -1, generation = 0;
+let readingLink = false;
+for (const [key, label, options, min, max] of fieldSpecs) {
+  const wrap = document.createElement('label');
+  wrap.textContent = label;
+  const field = document.createElement(options ? 'select' : 'input');
+  field.id = `cfg-${key}`;
+  if (options) options.forEach((opt, i) => field.add(Array.isArray(opt) ? new Option(opt[1], opt[0]) : new Option(opt, i)));
+  else Object.assign(field, {type:'number', min, max, step:1, required:true});
+  wrap.append(field);
+  $('fields').append(wrap);
+}
+async function api(path, data) {
+  const options = {method:data === undefined ? 'GET' : 'POST', cache:'no-store', credentials:'omit', headers:{}};
+  if (token) options.headers['X-Dashboard-Token'] = token;
+  if (data !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(data);
+  }
+  const controller = new AbortController();
+  options.signal = controller.signal;
+  const timeout = setTimeout(() => controller.abort(), 8500);
+  try {
+    const resp = await fetch('/api/' + path, options);
+    if (!resp.ok) {
+      if (resp.status === 401) {
+        token = '';
+        $('management').hidden = true;
+        $('pairPanel').hidden = false;
+        say('pairMsg', '设备会话已结束，请使用屏幕上的配对码。');
+      }
+      throw new Error(await resp.text() || `请求失败 (${resp.status})`);
+    }
+    return await resp.json();
+  } finally { clearTimeout(timeout); }
+}
+function task(id, event, message, work) {
+  const node = $(id);
+  node.addEventListener(event, async e => {
+    e.preventDefault();
+    if (node.dataset.busy) return;
+    node.dataset.busy = '1';
+    say(message, '');
+    try { await work(); }
+    catch (err) { say(message, err.name === 'AbortError' || err instanceof TypeError ? '未收到设备响应，请检查手机连接并重试。' : err.message); }
+    finally { delete node.dataset.busy; }
+  });
+}
+function applySettings(cfg) {
+  for (const [key] of fieldSpecs) {
+    base[key] = cfg[key];
+    $('cfg-' + key).value = cfg[key];
+  }
+}
+function applyWatch(cfg) {
+  base.watch = cfg.watch;
+  watch = cfg.watch.map(row => ({...row}));
+  resetEditor();
+  drawWatch();
+}
+function resetEditor() {
+  generation++;
+  editing = -1;
+  $('securityForm').reset();
+  say('securityTitle', '添加证券'); say('applySecurity', '加入列表'); say('preview', '');
+  $('cancelEdit').hidden = true;
+}
+function edit(i) {
+  generation++;
+  const row = watch[i];
+  editing = i;
+  $('code').value = row.symbol.slice(2);
+  $('market').value = row.symbol.slice(0, 2);
+  $('kind').selectedIndex = row.kind;
+  $('alias').value = row.name;
+  say('securityTitle', `编辑第 ${i + 1} 只证券`);
+  say('applySecurity', '更新列表'); say('preview', '');
+  $('cancelEdit').hidden = false;
+  $('alias').focus();
+}
+function drawWatch() {
+  const root = $('list'); root.replaceChildren();
+  say('count', `${watch.length} / 20`);
+  if (!watch.length) root.textContent = '尚无自选，添加后点击「同步名单与顺序」。';
+  watch.forEach((row, i) => {
+    const card = document.createElement('div'); card.className = 'item';
+    const title = document.createElement('strong'); title.textContent = row.name;
+    const detail = document.createElement('small');
+    detail.textContent = `　${row.symbol.toUpperCase()} · ${kinds[row.kind]}`;
+    const bar = document.createElement('div'); bar.className = 'row';
+    function action(label, run, disabled) {
+      const b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
+      b.textContent = label; b.disabled = !!disabled;
+      b.setAttribute('aria-label', `${label} ${row.name}`);
+      b.onclick = run; bar.append(b);
+    }
+    function move(step) {
+      const j = i + step; [watch[i], watch[j]] = [watch[j], watch[i]];
+      if (editing === i) editing = j; else if (editing === j) editing = i;
+      if (editing >= 0) say('securityTitle', `编辑第 ${editing + 1} 只证券`);
+      drawWatch(); say('watchMsg', '顺序已调整，等待同步。');
+    }
+    action('编辑', () => edit(i)); action('上移', () => move(-1), !i);
+    action('下移', () => move(1), i === watch.length - 1);
+    action('删除', () => {
+      if (!confirm(`从名单删除 ${row.name}（${row.symbol.toUpperCase()}）？`)) return;
+      watch.splice(i, 1);
+      if (editing === i) resetEditor(); else if (editing > i) editing--;
+      drawWatch(); say('watchMsg', '名单已更改，等待同步。');
+    });
+    card.append(title, detail, bar); root.append(card);
+  });
+}
+function currentSymbol() {
+  if (!/^[0-9]{6}$/.test($('code').value)) throw new Error('请输入六位数字代码。');
+  return $('market').value + $('code').value;
+}
+$('cancelEdit').onclick = resetEditor;
+$('securityForm').addEventListener('input', () => { generation++; say('preview', ''); });
+task('lookup', 'click', 'preview', async () => {
+  const sym = currentSymbol(), current = ++generation;
+  const q = await api('preview', {symbol:sym});
+  if (current !== generation) return;
+  let name = q.name || '';
+  if (!name && /^(?:[0-9a-f]{2}){1,64}$/i.test(q.name_hex || '')) {
+    try {
+      const raw = Uint8Array.from(q.name_hex.match(/../g), hex => parseInt(hex, 16));
+      name = new TextDecoder('gb18030', {fatal:true}).decode(raw).trim();
+    } catch { /* Manual UTF-8 entry is always available. */ }
+  }
+  if (name && !$('alias').value) $('alias').value = name;
+  const price = q.price ? `${q.price} · ${new Date(q.asof * 1000).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})}` : '暂无报价，可保存为待验证证券';
+  say('preview', `${sym.toUpperCase()} ${name}　${price}`);
+});
+task('securityForm', 'submit', 'watchMsg', async () => {
+  const symbol = currentSymbol(), name = $('alias').value.trim(), kind = $('kind').selectedIndex;
+  if (!name || bytes(name) > 63) throw new Error('名称须为 1–63 个 UTF-8 字节。');
+  const existing = watch.findIndex((row, i) => row.symbol === symbol && i !== editing);
+  if (existing >= 0) { edit(existing); throw new Error('该代码已在名单中，已打开已有记录。'); }
+  if (editing < 0 && watch.length >= 20) throw new Error('自选上限为 20 只。');
+  const row = {symbol, kind, name};
+  if (editing < 0) watch.push(row); else watch[editing] = row;
+  resetEditor(); drawWatch(); say('watchMsg', '名单已更改，等待同步。');
+});
+task('saveWatch', 'click', 'watchMsg', async () => {
+  if (editing >= 0) throw new Error('请先更新或取消当前编辑。');
+  const sent = watch.map(row => ({...row}));
+  await api('config', {base:{watch:base.watch}, set:{watch:sent}});
+  base.watch = sent;
+  say('watchMsg', `已同步 ${sent.length} 只。`);
+});
+task('reloadWatch', 'click', 'watchMsg', async () => {
+  if ((editing >= 0 || JSON.stringify(base.watch) !== JSON.stringify(watch)) && !confirm('放弃当前名单草稿并重新读取？')) return;
+  applyWatch(await api('config')); say('watchMsg', '已读取设备名单。');
+});
+task('configForm', 'submit', 'configMsg', async () => {
+  const before = {}, set = {};
+  for (const [key] of fieldSpecs) {
+    const value = Number($('cfg-' + key).value);
+    if (base[key] !== value) { before[key] = base[key]; set[key] = value; }
+  }
+  if (Object.keys(set).length) { await api('config', {base:before, set}); Object.assign(base, set); }
+  say('configMsg', '设置已同步。');
+});
+task('reloadSettings', 'click', 'configMsg', async () => {
+  if (fieldSpecs.some(([key]) => Number($('cfg-' + key).value) !== base[key]) && !confirm('放弃当前设置草稿并重新读取？')) return;
+  applySettings(await api('config')); say('configMsg', '已读取设备设置。');
+});
+task('calendarForm', 'submit', 'calendarMsg', async () => {
+  const year = Number($('year').value);
+  if (!confirm(`用所填日期替换 ${year} 年的全部休市日期？`)) return;
+  await api('calendar', {year, dates:$('dates').value});
+  say('calendarMsg', `${year} 年休市日历已保存。`);
+});
+async function refreshLink() {
+  if (!token || readingLink) return;
+  readingLink = true;
+  try {
+    const n = await api('link');
+    const state = {offline:'未连接路由器', connecting:'正在连接并获取 IP', online:'已连接路由器', retry:'正在重连已保存的网络'};
+    say('connection', (state[n.link] || '正在读取网络状态') + (n.sta ? ` · ${n.sta}` : ''));
+    const result = {idle:'', testing:'正在验证新网络。', failed:'连接失败，已保留原配置；请检查网络名称和密码。', storage:'存储失败，已保留原配置，请重试。', saved:'Wi-Fi 设置已保存。'};
+    let detail = result[n.result] || '';
+    if (n.on_ap && n.sta) detail += ` 将手机连回路由器，打开 http://${n.sta}/。`;
+    else if (n.ap && !n.on_ap) detail += ` 使用屏幕上的热点名称和接入码连接设备，打开 http://${n.ap}/。`;
+    else if (!n.on_ap) detail += ' 更换 Wi-Fi 时，请先开启设备热点。';
+    say('wifiInfo', detail || '选择或输入 2.4 GHz 网络，设备获取 IP 后才保存。');
+    $('setup').hidden = !!n.ap;
+    $('wifiForm').hidden = !n.on_ap;
+    $('wifiForm').querySelector('button.primary').disabled = n.result === 'testing';
+    $('scan').disabled = n.scanning || n.result === 'testing';
+    say('scan', n.scanning ? '正在搜索…' : '搜索附近网络');
+    $('networks').replaceChildren(...n.networks.map(ssid => new Option(ssid, ssid)));
+  } catch { if (token) say('connection', '与看板的连接已中断，请检查手机网络和设备上的地址。'); }
+  finally { readingLink = false; }
+}
+task('setup', 'click', 'wifiMsg', async () => {
+  await api('setup', {}); say('wifiMsg', '请查看设备屏幕上的热点名称和接入码。'); await refreshLink();
+});
+task('scan', 'click', 'wifiMsg', async () => {
+  await api('scan', {}); say('wifiMsg', '点网络名称输入框选择搜索结果，也可手动输入。'); await refreshLink();
+});
+task('wifiForm', 'submit', 'wifiMsg', async () => {
+  const ssid = $('ssid').value, password = $('pass').value;
+  if (!ssid || bytes(ssid) > 32) throw new Error('网络名称须为 1–32 个字节。');
+  const size = bytes(password);
+  if (size && !(size >= 8 && size <= 63) && !/^[0-9a-fA-F]{64}$/.test(password)) throw new Error('密码须为 8–63 个字节或 64 位十六进制密钥。');
+  $('pass').value = '';
+  await api('wifi', {ssid, password});
+  say('wifiMsg', '已提交测试，结果将显示在无线网络状态中。'); await refreshLink();
+});
+task('pairForm', 'submit', 'pairMsg', async () => {
+  const {token:paired} = await api('pair', {code:$('pairCode').value.trim().toUpperCase()});
+  token = paired;
+  const cfg = await api('config');
+  applySettings(cfg); applyWatch(cfg);
+  $('pairCode').value = ''; $('pairPanel').hidden = true; $('management').hidden = false;
+  await refreshLink();
+});
+setInterval(() => { if (!document.hidden) refreshLink(); }, 3000);
+</script></html>

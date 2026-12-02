@@ -1,0 +1,21 @@
+#pragma once
+
+#include "dashboard.h"
+
+#define MARKET_BODY_LIMIT (48 * 1024)
+
+typedef enum {
+    MARKET_NO_TIME, MARKET_UNKNOWN_YEAR, MARKET_HOLIDAY, MARKET_PREOPEN,
+    MARKET_OPEN_AUCTION, MARKET_WAIT_OPEN, MARKET_MORNING, MARKET_LUNCH,
+    MARKET_AFTERNOON, MARKET_CLOSE_AUCTION, MARKET_REGULAR_CLOSE,
+    MARKET_WAIT_AFTER, MARKET_AFTER_HOURS, MARKET_CLOSED,
+} market_session_t;
+
+bool market_symbol_valid(const char *symbol);
+market_session_t market_session(time_t utc, const security_t *detail);
+const char *market_session_name(market_session_t session);
+/* Parse one complete assignment in place; only the requested symbol may match. */
+bool market_quote_parse(char *line, bool sina, const security_t *security, time_t fetched, quote_t *out);
+/* NUL-terminated body, length excludes NUL. On failure discard the output. */
+bool market_chart_parse(const char *body, size_t length, const security_t *security,
+                        chart_period_t period, time_t fetched, chart_t *out);
