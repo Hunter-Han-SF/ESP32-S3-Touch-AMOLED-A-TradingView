@@ -137,7 +137,7 @@ static bool check_pages(void)
     vTaskDelay(pdMS_TO_TICKS(250));
     unsigned worst_ms = 0, start = atomic_load(&color_done), first_input = atomic_load(&next_inputs);
     for (unsigned i = 0; i < 32; ++i) {
-        int expected = (atomic_load(&page) + 1) % 4;
+        int expected = (atomic_load(&page) + 1) % DASH_TOP_PAGES;
         unsigned before = atomic_load(&color_done), sampled = atomic_load(&pressed_samples), inputs = atomic_load(&next_inputs);
         int64_t pressed = esp_timer_get_time();
         tap_next();
@@ -163,7 +163,9 @@ static bool check_pages(void)
     return inputs == 32 && atomic_load(&color_done) > start && atomic_load(&draw_errors) == 0;
 }
 
-enum { BODY_CAP = 6144, LOCAL_MS = 1600, SEARCH_MS = 10000, AP_WINDOW_US = 1200000 };
+/* Allow the entire /api/config response, including escaped names from an older store. */
+enum { BODY_CAP = 512 + DASH_WATCH_MAX * (48 + 6 * (DASH_NAME_LEN - 1)),
+       LOCAL_MS = 1600, SEARCH_MS = 10000, AP_WINDOW_US = 1200000 };
 static int64_t test_deadline;
 
 static int64_t deadline_ms(unsigned ms)

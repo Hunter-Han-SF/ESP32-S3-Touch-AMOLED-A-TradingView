@@ -12,7 +12,7 @@
 /* Rasterize once per changed data product. Scrolling a chart or moving the
  * cursor then costs one image blit instead of hundreds of LVGL draw tasks. */
 LV_FONT_DECLARE(dash_caption_font);
-enum { W = D_CHART_PLOT_W, H = D_CHART_PLOT_H, WINDOW = 60, GRID = D_RULE, PAPER = D_SURFACE,
+enum { W = D_CHART_PLOT_W, H = D_CHART_PLOT_H, WINDOW = 60, GRID = D_RULE,
        TEXT = D_FG, MUTED = D_MUTED, GOLD = D_AMBER, RED = D_RED,
        GREEN = D_GREEN, BLUE = D_BLUE, VIOLET = D_VIOLET };
 static const char *const periods[] = {"分时", "日K", "周K", "月K"};
@@ -23,13 +23,14 @@ struct ui_chart {
     chart_t snapshot, incoming;
     security_t security;
     chart_period_t period;
+    lv_color_t paper;
     lv_image_dsc_t image;
-    lv_obj_t *plot, *title, *date, *caption, *left, *mid, *right, *legend[3], *vx, *hy;
+    lv_obj_t *plot, *title, *date, *caption, *left, *mid, *right, *legend[3], *cost_tag, *vx, *hy;
     uint16_t pixels[W * H];
     int16_t xs[DASH_POINTS_MAX], ys[DASH_POINTS_MAX];
-    double ma[3][WINDOW], vwap[DASH_POINTS_MAX], lo, hi, previous;
+    double ma[3][WINDOW], vwap[DASH_POINTS_MAX], lo, hi, previous, cost_price;
     size_t first, valid_points;
-    bool green_up, after_hours, has_vwap;
+    bool market_index, green_up, after_hours, has_vwap;
     int probe;
 };
 
@@ -85,12 +86,15 @@ static uint16_t rgb(unsigned hex)
     return ((hex >> 8) & 0xf800) | ((hex >> 5) & 0x07e0) | ((hex >> 3) & 0x001f);
 }
 
-static void line(ui_chart_t *c, int x, int y, int x2, int y2, uint16_t color)
+static void raster_line(ui_chart_t *c, int x, int y, int x2, int y2,
+                        uint16_t from, uint16_t to, int last_from, int first_to)
 {
     int dx = abs(x2 - x), dy = -abs(y2 - y);
     int sx = x < x2 ? 1 : -1, sy = y < y2 ? 1 : -1, err = dx + dy;
-    for (;;) {
-        if ((unsigned)x < W && (unsigned)y < H) c->pixels[y * W + x] = color;
+    for (int step = 0; ; ++step) {
+        if ((unsigned)x < W && (unsigned)y < H) {
+            c->pixels[y * W + x] = step <= last_from ? from : step >= first_to ? to : rgb(TEXT);
+        }
         if (x == x2 && y == y2) break;
         int twice = 2 * err;
         if (twice >= dy) { err += dy; x += sx; }
@@ -98,7 +102,40 @@ static void line(ui_chart_t *c, int x, int y, int x2, int y2, uint16_t color)
     }
 }
 
+static void line(ui_chart_t *c, int x, int y, int x2, int y2, uint16_t color)
+{
+    raster_line(c, x, y, x2, y2, color, color, -1, 0);
+}
+
+static uint16_t trade_color(const ui_chart_t *c, double price)
+{
+    if (price > c->previous) return rgb(c->green_up ? GREEN : RED);
+    if (price < c->previous) return rgb(c->green_up ? RED : GREEN);
+    return rgb(TEXT);  /* Flat, or no matching previous close (NAN). */
+}
+
+static void trade_line(ui_chart_t *c, size_t start, size_t end)
+{
+    int x = c->xs[start], y = c->ys[start], x2 = c->xs[end], y2 = c->ys[end];
+    double p = c->snapshot.points[start].close, p2 = c->snapshot.points[end].close;
+    uint16_t from = trade_color(c, p), to = trade_color(c, p2);
+    if (from == to) {
+        line(c, x, y, x2, y2, from);
+        return;
+    }
+    /* Keep the original Bresenham path. Crossing time comes from the prices,
+     * including when both endpoints round to the same screen row. */
+    int steps = LV_MAX(abs(x2 - x), abs(y2 - y));
+    double crossing = (c->previous - p) / (p2 - p) * steps;
+    raster_line(c, x, y, x2, y2, from, to, (int)ceil(crossing) - 1, (int)floor(crossing) + 1);
+}
+
 static bool price_ok(double p) { return isfinite(p) && p > 0; }
+
+static bool cost_in_range(const ui_chart_t *c)
+{
+    return c->valid_points && price_ok(c->cost_price) && c->cost_price >= c->lo && c->cost_price <= c->hi;
+}
 
 static bool candle_ok(const chart_point_t *p)
 {
@@ -186,19 +223,19 @@ static void render(ui_chart_t *c)
         c->hi += pad;
         c->lo -= pad;
     }
-    uint16_t bg = rgb(PAPER);
+    uint16_t bg = lv_color_to_u16(c->paper);
     for (size_t i = 0; i < W * H; i++) c->pixels[i] = bg;
     for (int y = 2; y < H; y += (H - 5) / 2) line(c, 0, y, W - 1, y, rgb(GRID));
     if (minute && price_ok(c->previous)) {
         int y = y_value(c, c->previous);
         for (int x = 0; x < W - 4; x += 8) line(c, x, y, x + 3, y, rgb(MUTED));
     }
-    bool shade_index = minute && c->security.kind == ASSET_INDEX;
+    bool shade_index = minute && c->market_index;
     uint16_t wash[H];
     if (shade_index) {
-        lv_color_t cyan = lv_color_hex(D_CYAN), paper = lv_color_hex(PAPER);
+        lv_color_t cyan = lv_color_hex(D_CYAN);
         for (int y = 0; y < H; ++y)
-            wash[y] = lv_color_to_u16(lv_color_mix(cyan, paper, (lv_opa_t)(6 + 45 * (H - 1 - y) / (H - 1))));
+            wash[y] = lv_color_to_u16(lv_color_mix(cyan, c->paper, (lv_opa_t)(6 + 45 * (H - 1 - y) / (H - 1))));
     }
     int span = c->after_hours ? 274 : 240;
     int last_minute = -10;
@@ -210,9 +247,15 @@ static void render(ui_chart_t *c)
         if (minute) {
             int m = intraday_minute(p->stamp);
             int x = c->xs[i] = slot(m) * (W - 1) / span;
-            bool consecutive = m == last_minute + 1 || (last_minute == 690 && m == 780);
-            bool join = i && c->xs[i - 1] >= 0 && consecutive && !(last_minute == 900 && m > 900);
-            int x0 = join ? c->xs[i - 1] : x, y0 = join ? c->ys[i - 1] : y;
+            bool join = i && c->xs[i - 1] >= 0 && m == last_minute + 1 && m != 901;
+            size_t start = join ? i - 1 : i;
+            int x0 = c->xs[start], y0 = c->ys[start];
+            if (price_ok(c->vwap[i])) {
+                int avg_y = y_value(c, c->vwap[i]);
+                if (join && price_ok(c->vwap[start]))
+                    line(c, x0, y_value(c, c->vwap[start]), x, avg_y, rgb(GOLD));
+                else line(c, x, avg_y, x, avg_y, rgb(GOLD));
+            }
             if (shade_index) {
                 for (int col = x0; col <= x; ++col) {
                     int top = x > x0 ? y0 + (y - y0) * (col - x0) / (x - x0) : y;
@@ -221,16 +264,9 @@ static void render(ui_chart_t *c)
                         if (*pixel == bg) *pixel = wash[row];
                     }
                 }
-            }
-            uint16_t stroke = rgb(shade_index ? D_CYAN : BLUE);
-            line(c, x0, y0, x, y, stroke);
-            if (shade_index) line(c, x0, y0 + 1, x, y + 1, stroke);
-            if (price_ok(c->vwap[i])) {
-                int avg_y = y_value(c, c->vwap[i]);
-                if (i && c->xs[i - 1] >= 0 && price_ok(c->vwap[i - 1]) && m == last_minute + 1 && m != 901)
-                    line(c, c->xs[i - 1], y_value(c, c->vwap[i - 1]), x, avg_y, rgb(GOLD));
-                else line(c, x, avg_y, x + 1, avg_y, rgb(GOLD));
-            }
+                line(c, x0, y0, x, y, rgb(D_CYAN));
+                line(c, x0, y0 + 1, x, y + 1, rgb(D_CYAN));
+            } else trade_line(c, start, i);
             last_minute = m;
         } else {
             int n = (int)(s->count - c->first), j = (int)(i - c->first);
@@ -253,6 +289,10 @@ static void render(ui_chart_t *c)
             }
         }
     }
+    if (cost_in_range(c)) {
+        int cy = y_value(c, c->cost_price);
+        for (int x = 0; x < W; x += 7) line(c, x, cy, LV_MIN(x + 3, W - 1), cy, rgb(BLUE));
+    }
     lv_image_cache_drop(&c->image);
     lv_obj_invalidate(c->plot);
 }
@@ -260,11 +300,15 @@ static void render(ui_chart_t *c)
 /* Date may be compact in the minute response and ISO in the K response. */
 static int date_number(const char *s)
 {
-    int date = 0, digits = 0;
-    for (; *s && digits < 8; s++) {
-        if (isdigit((unsigned char)*s)) { date = date * 10 + *s - '0'; digits++; }
+    size_t len = strlen(s);
+    if (len != 8 && (len != 10 || s[4] != '-' || s[7] != '-')) return 0;
+    int date = 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (len == 10 && (i == 4 || i == 7)) continue;
+        if (!isdigit((unsigned char)s[i])) return 0;
+        date = date * 10 + s[i] - '0';
     }
-    return digits == 8 ? date : 0;
+    return date;
 }
 
 static int cn_date(time_t t, struct tm *tm)
@@ -325,6 +369,7 @@ static void describe(ui_chart_t *c)
     visibility(c->mid, !candles);
     visibility(c->caption, !candles);
     if (!c->valid_points) {
+        visibility(c->cost_tag, false);
         label_text(c->title, periods[c->period]);
         label_text(c->mid, ""); label_text(c->left, ""); label_text(c->right, "");
         label_text(c->caption, minute ? "分时暂缺 · 点此重试" : "K线暂缺 · 点此重试");
@@ -377,19 +422,37 @@ static void describe(ui_chart_t *c)
     }
     label_text(c->title, a);
     label_text(c->caption, b);
+    bool show_cost = !probing && cost_in_range(c);
+    visibility(c->cost_tag, show_cost);
+    if (show_cost) {
+        int cy = y_value(c, c->cost_price);
+        int ty = D_CHART_PLOT_Y + (cy > D_FONT_CAPTION_LINE ? cy - D_FONT_CAPTION_LINE - 1 : cy + 2);
+        if (lv_obj_get_y(c->cost_tag) != ty) lv_obj_set_y(c->cost_tag, ty);
+        char cbuf[32];
+        snprintf(cbuf, sizeof(cbuf), "成本 %.*f", digits, c->cost_price);
+        label_text(c->cost_tag, cbuf);
+    }
 }
 
 void ui_chart_mount(ui_chart_t *c, lv_obj_t *parent, int y,
-                    const security_t *security, chart_period_t period)
+                    const security_t *security, chart_period_t period, page_t page)
 {
     c->security = *security;
-    lv_obj_t *card = block(parent, 0, y, W + 24, UI_CHART_HEIGHT, PAPER);
+    c->market_index = page == PAGE_MARKET && security->kind == ASSET_INDEX;
+    c->paper = lv_obj_get_style_bg_color(parent, 0);
+    lv_obj_t *card = block(parent, 0, y, W + 24, UI_CHART_HEIGHT, lv_color_to_u32(c->paper));
     lv_obj_set_style_radius(card, 10, 0);
     c->title = text_at(card, D_CHART_PLOT_X, 3, W, TEXT, LV_TEXT_ALIGN_LEFT);
     c->date = text_at(card, W - 120, 7, 132, MUTED, LV_TEXT_ALIGN_RIGHT);
     c->plot = lv_image_create(card);
     lv_obj_set_pos(c->plot, D_CHART_PLOT_X, D_CHART_PLOT_Y);
     lv_image_set_src(c->plot, &c->image);
+    c->cost_tag = text_at(card, D_CHART_PLOT_X + 4, D_CHART_PLOT_Y + 2, LV_SIZE_CONTENT, BLUE, LV_TEXT_ALIGN_LEFT);
+    lv_obj_set_style_bg_color(c->cost_tag, c->paper, 0);
+    lv_obj_set_style_bg_opa(c->cost_tag, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_font(c->cost_tag, &dash_caption_font, 0);
+    lv_obj_set_height(c->cost_tag, D_FONT_CAPTION_LINE);
+    visibility(c->cost_tag, false);
     c->vx = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, 1, H, TEXT);
     c->hy = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, W, 1, TEXT);
     visibility(c->vx, false); visibility(c->hy, false);
@@ -411,8 +474,9 @@ void ui_chart_set_period(ui_chart_t *c, chart_period_t period)
     c->snapshot.symbol[0] = 0;
     c->valid_points = 0;
     c->previous = NAN;
+    c->cost_price = NAN;
     c->probe = -1;
-    visibility(c->vx, false); visibility(c->hy, false);
+    visibility(c->vx, false); visibility(c->hy, false); visibility(c->cost_tag, false);
     render(c);
     describe(c);
 }
@@ -422,10 +486,15 @@ time_t ui_chart_fetched(const ui_chart_t *c)
     return c->snapshot.count ? c->snapshot.fetched : 0;
 }
 
-void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up)
+void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up, double cost_price)
 {
-    if (c->probe >= 0) return;
-    bool changed = false;
+    if (!price_ok(cost_price)) cost_price = NAN;
+    bool changed = isfinite(cost_price) != isfinite(c->cost_price) || (isfinite(cost_price) && cost_price != c->cost_price);
+    c->cost_price = cost_price;
+    if (c->probe >= 0) {
+        if (changed) render(c);  /* Keep the probed series frozen while removing a masked cost line. */
+        return;
+    }
     chart_t *s = &c->incoming;
     if (dash_chart_get(c->security.symbol, c->period, s) && s->count <= DASH_POINTS_MAX &&
         s->count && s->period == c->period && !strcmp(s->symbol, c->security.symbol)) {
@@ -437,7 +506,7 @@ void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up)
     }
     double previous = NAN;
     struct tm tm;
-    if (q && price_ok(q->previous) && c->period == PERIOD_MINUTE) {
+    if (c->period == PERIOD_MINUTE && q && price_ok(q->previous) && !strcmp(q->symbol, c->snapshot.symbol)) {
         int date = cn_date(q->asof, &tm);
         if (date && date == date_number(c->snapshot.date)) previous = q->previous;
     }

@@ -11,11 +11,10 @@
 #define D_BODY_X 28
 #define D_BODY_Y 52
 #define D_BODY_W 424
-#define D_BODY_H 347
-#define D_FOOTER_Y 403
-#define D_SIDE_FOOTER_Y 422
+#define D_BODY_H 372
+#define D_FOOTER_Y 428
 #define D_FOOTER_H 46
-#define D_HINT_Y 450
+#define D_DETAIL_BOTTOM 470
 #define D_INDEX_W 137
 #define D_INDEX_GAP 6
 #define D_INDEX_H 94

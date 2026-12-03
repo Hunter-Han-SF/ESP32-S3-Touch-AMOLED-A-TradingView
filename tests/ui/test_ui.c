@@ -1,6 +1,7 @@
 #include "host.h"
 #include "ui_design.h"
 #include "board.h"
+#include <math.h>
 #include "bsp/esp-bsp.h"
 
 static network_status_t net = {.address = "192.168.4.1", .ap_ssid = "A-Board-ABC234", .pairing_code = "0042"};
@@ -10,14 +11,54 @@ static key_edge_t edge;
 static chart_period_t active_period;
 static char active_symbol[sizeof(((security_t *)0)->symbol)];
 static bool view_awake, active_sectors;
-static unsigned sector_transitions, refreshes;
+static unsigned sector_transitions, refreshes, chart_reads;
 static sector_state_t sector_state = SECTOR_WAITING;
 static sector_snapshot_t sector_sample;
-static chart_t minute_sample;
+static chart_t minute_sample, candles[3];
+static const char *stage_sample = "连续竞价", *source_sample = "腾讯";
 static board_power_t power = {.usb = true, .battery = true, .percent = 68};
 static bool power_valid = true;
 static unsigned saves;
-static void (*before_replace)(void);
+static void (*before_replace)(void), (*before_pf_replace)(void);
+static unsigned quote_reads, config_reads, portfolio_reads, revision_reads;
+static char spark_view[DASH_SPARK_VISIBLE][10];
+static size_t spark_view_count;
+static unsigned spark_reports, spark_reads;
+static uint32_t spark_generation;
+static struct { char symbol[10]; dash_watch_spark_t data; } spark_fixture[DASH_WATCH_MAX];
+
+void dash_watch_spark_view(const char symbols[][10], size_t count) {
+    CHECK(count <= DASH_SPARK_VISIBLE && (!count || symbols));
+    spark_view_count = count;
+    if (count) memcpy(spark_view, symbols, count * sizeof(spark_view[0]));
+    ++spark_reports;
+}
+uint32_t dash_watch_spark_generation(void) { return spark_generation; }
+bool dash_watch_spark_get(const char *symbol, dash_watch_spark_t *out) {
+    size_t slot = 0;
+    while (slot < spark_view_count && strcmp(spark_view[slot], symbol)) ++slot;
+    CHECK(slot < spark_view_count);
+    ++spark_reads;
+    for (size_t i = 0; i < DASH_WATCH_MAX; ++i) {
+        if (!strcmp(spark_fixture[i].symbol, symbol)) { *out = spark_fixture[i].data; return true; }
+    }
+    return false;
+}
+
+bool ui_test_quote_get(const char *symbol, quote_t *out) {
+    ++quote_reads;
+    return dash_quote_get(symbol, out);
+}
+void ui_test_config_get(dash_config_t *out) { ++config_reads; dash_config_get(out); }
+void ui_test_portfolio_get(dash_portfolio_t *out) { ++portfolio_reads; dash_portfolio_get(out); }
+void ui_test_revisions(uint32_t *config, uint32_t *portfolio) {
+    ++revision_reads;
+    dash_store_revisions(config, portfolio);
+}
+esp_err_t ui_test_portfolio_replace(const dash_portfolio_t *expected, const dash_portfolio_t *candidate) {
+    if (before_pf_replace) { before_pf_replace(); before_pf_replace = NULL; }
+    return dash_portfolio_replace(expected, candidate);
+}
 
 /* The firmware UI calls this wrapper. Phone writes and revision checks use the
  * production store backed by the same file-based NVS mock as the store tests. */
@@ -53,8 +94,8 @@ void dash_data_view(page_t p, const security_t *security, chart_period_t period,
     active_sectors = sectors;
 }
 void dash_data_refresh(void) { ++refreshes; }
-const char *dash_market_stage(time_t now) { (void)now; return "连续竞价"; }
-const char *dash_data_status(void) { return "腾讯"; }
+const char *dash_market_stage(time_t now) { (void)now; return stage_sample; }
+const char *dash_data_status(void) { return source_sample; }
 sector_state_t dash_sector_get(sector_snapshot_t *out) {
     if (out) {
         if ((sector_state == SECTOR_READY || sector_state == SECTOR_CACHED) && sector_sample.count)
@@ -64,8 +105,11 @@ sector_state_t dash_sector_get(sector_snapshot_t *out) {
     return sector_state;
 }
 bool dash_chart_get(const char *symbol, chart_period_t period, chart_t *out) {
-    if (!out || !minute_sample.count || minute_sample.period != period || strcmp(symbol, minute_sample.symbol)) return false;
-    *out = minute_sample;
+    ++chart_reads;
+    CHECK((unsigned)period <= PERIOD_MONTH);
+    const chart_t *sample = period == PERIOD_MINUTE ? &minute_sample : &candles[period - PERIOD_DAY];
+    if (!out || !sample->count || sample->period != period || strcmp(symbol, sample->symbol)) return false;
+    *out = *sample;
     return true;
 }
 
@@ -101,7 +145,7 @@ static void first_connection(bool delayed) {
 
 static void clock_and_keys(const char *frames) {
     tap_label("时钟");
-    CHECK(page == PAGE_CLOCK && any("BOOT 返回     PWR 息屏     KEY 翻页"));
+    CHECK(page == PAGE_CLOCK && !any("BOOT 返回     PWR 息屏"));
     CHECK(any("10:00") && any("12月2日") && any("星期三") && any("三大指数") && any("暂无报价"));
     const double prices[] = {3667.88, 11022.25, 2402.16};
     const double previous[] = {3673.75, 11153.86, 2392.35};
@@ -154,19 +198,17 @@ static void clock_and_keys(const char *frames) {
     key(INPUT_NEXT);
     CHECK(page == PAGE_MARKET);
     tap_label(dash_indices[0].name);
-    CHECK(page == PAGE_DETAIL && any("BOOT 返回     PWR 息屏     KEY 周期"));
+    CHECK(page == PAGE_DETAIL && !any("BOOT 返回     PWR 息屏"));
     key(INPUT_NEXT);
     CHECK(page == PAGE_DETAIL && active_period == PERIOD_DAY);
     key(INPUT_BACK);
     CHECK(page == PAGE_MARKET);
     tap_action("设置");
-    reveal(find_label(screen, "KEY 下一页 /"));
-    CHECK(bounds(find_label(screen, "BOOT 返回 /")).y1 < bounds(find_label(screen, "PWR 熄屏或唤醒")).y1);
-    CHECK(bounds(find_label(screen, "PWR 熄屏或唤醒")).y1 < bounds(find_label(screen, "KEY 下一页 /")).y1);
+    CHECK(!any("BOOT 返回 /") && !any("PWR 息屏或唤醒") && !any("KEY 翻页或切周期"));
     tap_action("摆放模式");
-    CHECK(any("BOOT 返回     PWR 息屏     KEY 返回"));
+    CHECK(find_action(screen, "换边选页") && !any("BOOT 返回     PWR 息屏"));
     key(INPUT_NEXT);
-    CHECK(page == PAGE_SETTINGS && any("BOOT 返回     PWR 息屏     KEY 翻页"));
+    CHECK(page == PAGE_SETTINGS && find_action(screen, "摆放模式"));
     const int seconds[] = {1, 3, 5, 10, 30};
     for (size_t i = 0; i < sizeof(seconds) / sizeof(seconds[0]); ++i) {
         lv_obj_t *row = find_action(screen, "刷新间隔");
@@ -184,6 +226,9 @@ static void clock_and_keys(const char *frames) {
     }
     tap_action("手机管理");
     CHECK(any("配对码") && find_class(screen, &lv_qrcode_class));
+    reveal(find_label(screen, "KEY 翻页或切周期"));
+    CHECK(bounds(find_label(screen, "BOOT 返回 /")).y1 < bounds(find_label(screen, "PWR 息屏或唤醒")).y1);
+    CHECK(bounds(find_label(screen, "PWR 息屏或唤醒")).y1 < bounds(find_label(screen, "KEY 翻页或切周期")).y1);
     tap_action("返回");
     int touch_row = reveal(find_action(screen, "九点触控")).y1;
     tap_action("九点触控");
@@ -282,8 +327,7 @@ static void check_index_layout(void) {
     lv_obj_t *body = scroll_body(find_action(screen, dash_indices[0].name));
     lv_area_t view = bounds(body), nav = bounds(find_action(screen, "大盘"));
     CHECK(view.x1 == 28 && view.y1 == 52 && lv_area_get_width(&view) == 424);
-    CHECK(nav.y1 == (edge == EDGE_TOP ? 403 : 422) && view.y2 < nav.y1);
-    if (edge == EDGE_TOP) CHECK(lv_area_get_height(&view) == 347);
+    CHECK(nav.y1 == D_FOOTER_Y && nav.y1 - view.y2 == 5 && lv_area_get_height(&view) == D_BODY_H);
     int previous_right = view.x1 - 1;
     for (int i = 0; i < 3; ++i) {
         lv_obj_t *card = find_action(body, dash_indices[i].name);
@@ -485,7 +529,7 @@ static void market_cases(const char *frames) {
     check_market_panel(false);
     swipe(180, 300, 180, 205);
     check_market_panel(true);
-    const page_t cycle[] = {PAGE_WATCH, PAGE_SETTINGS, PAGE_CLOCK, PAGE_MARKET};
+    const page_t cycle[] = {PAGE_WATCH, PAGE_PORTFOLIO, PAGE_SETTINGS, PAGE_CLOCK, PAGE_MARKET};
     for (size_t i = 0; i < sizeof(cycle) / sizeof(cycle[0]); ++i) {
         swipe(350, 210, 115, 190);
         CHECK(page == cycle[i] && !active_sectors);
@@ -502,19 +546,28 @@ static void market_cases(const char *frames) {
     puts("PASS market cards and intraday probe, heat gestures and subscriptions, sector detail, cache and offline states, both palettes and orientations");
 }
 
+#include "portfolio_cases.inc"
+#include "depth_replay.inc"
+#include "list_style_cases.inc"
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2 && dash_store_init() == ESP_OK);
     dash_config_get(&cfg);
     const char *frames = argc > 2 ? argv[2] : NULL;
+    host_init();
     if (!strcmp(argv[1], "reload")) {
         const page_t expected[] = {PAGE_CLOCK, PAGE_CLOCK, PAGE_WATCH, PAGE_MARKET};
         CHECK(cfg.mode == MODE_ROTATE && cfg.edge == EDGE_TOP && !memcmp(cfg.edge_page, expected, sizeof(expected)));
         puts("PASS saved mappings survive a process restart");
-        return 0;
-    }
-    host_init();
-    if (!strcmp(argv[1], "placement")) placement_cases(frames);
-    else if (!strcmp(argv[1], "market")) market_cases(frames);
+        watch_reload();
+    } else if (!strcmp(argv[1], "placement")) { placement_cases(frames); save_watch_close(); }
+    else if (!strcmp(argv[1], "market")) { market_cases(frames); watchlist_cases(frames); }
+    else if (!strcmp(argv[1], "portfolio")) { portfolio_cases(frames); check_portfolio_list_style(); }
+    else if (!strcmp(argv[1], "portfolio-reload")) portfolio_reload();
+    else if (!strcmp(argv[1], "portfolio-dates")) portfolio_dates(frames);
+    else if (!strcmp(argv[1], "portfolio-detail")) portfolio_detail(frames);
+    else if (!strcmp(argv[1], "portfolio-depth-replay")) depth_replay(frames);
+    else if (!strcmp(argv[1], "portfolio-scroll")) portfolio_scroll();
     else if (!strcmp(argv[1], "direct")) first_connection(false);
     else if (!strcmp(argv[1], "delayed")) first_connection(true);
     else {

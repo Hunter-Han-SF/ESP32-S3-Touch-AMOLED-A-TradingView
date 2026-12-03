@@ -1,8 +1,14 @@
 #include "host.h"
 #include "board_display.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 uint16_t frame[480][480];
 unsigned flushes;
+uint64_t flushed_pixels, measured_pixels;
+static lv_area_t measured_area;
+static bool measure_region;
 lv_obj_t *screen;
 static lv_color16_t draw[480 * 40];
 static lv_indev_t *pointer;
@@ -10,10 +16,10 @@ static lv_point_t point;
 static lv_indev_state_t state = LV_INDEV_STATE_RELEASED;
 
 lv_indev_t *board_display_get_touch(void) { return pointer; }
+time_t host_now = 1796176800; /* 2026-12-02 10:00 in Shanghai */
 time_t host_time(time_t *out) {
-    const time_t now = 1796176800; /* 2026-12-02 10:00 in Shanghai */
-    if (out) *out = now;
-    return now;
+    if (out) *out = host_now;
+    return host_now;
 }
 static void flush(lv_display_t *display, const lv_area_t *a, uint8_t *buf) {
     CHECK(a->x1 >= 0 && a->y1 >= 0 && a->x2 < 480 && a->y2 < 480);
@@ -22,8 +28,48 @@ static void flush(lv_display_t *display, const lv_area_t *a, uint8_t *buf) {
     for (int y = a->y1; y <= a->y2; ++y, buf += stride)
         memcpy(&frame[y][a->x1], buf, width * sizeof(uint16_t));
     ++flushes;
+    flushed_pixels += (uint64_t)width * lv_area_get_height(a);
+    if (measure_region) {
+        int w = LV_MIN(a->x2, measured_area.x2) - LV_MAX(a->x1, measured_area.x1) + 1;
+        int h = LV_MIN(a->y2, measured_area.y2) - LV_MAX(a->y1, measured_area.y1) + 1;
+        if (w > 0 && h > 0) measured_pixels += (uint64_t)w * h;
+    }
     lv_display_flush_ready(display);
 }
+
+void host_measure_region(lv_area_t area) {
+    measured_area = area;
+    measured_pixels = 0;
+    measure_region = true;
+}
+
+static void round_depth_area(lv_event_t *e) {
+    lv_area_t *area = lv_event_get_param(e);
+    area->x1 &= ~1; area->x2 |= 1;
+    area->y1 &= ~1; area->y2 |= 1;
+}
+
+void host_use_panel_strips(void) {
+    /* Match board_display.c's two ten-row RGB565 buffers and pixel-pair alignment. */
+    lv_display_t *d = lv_display_get_default();
+    lv_display_set_buffers(d, draw, draw + 480 * 10, 480 * 10 * sizeof(draw[0]), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_add_event_cb(d, round_depth_area, LV_EVENT_INVALIDATE_AREA, NULL);
+}
+
+double host_monotonic_ms(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER hz;
+    LARGE_INTEGER ticks;
+    if (!hz.QuadPart) CHECK(QueryPerformanceFrequency(&hz));
+    CHECK(QueryPerformanceCounter(&ticks));
+    return (double)ticks.QuadPart * 1000.0 / (double)hz.QuadPart;
+#else
+    struct timespec t;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+#endif
+}
+
 static void read_pointer(lv_indev_t *indev, lv_indev_data_t *out) {
     (void)indev;
     out->state = state;

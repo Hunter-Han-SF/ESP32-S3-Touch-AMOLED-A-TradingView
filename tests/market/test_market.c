@@ -29,6 +29,12 @@ static void test_sessions(void)
     assert(market_session(1783062600, &etf) == MARKET_REGULAR_CLOSE); /* July 3 */
     assert(market_session(1783321800, &etf) == MARKET_AFTER_HOURS); /* July 6 */
     assert(market_session(1783321800, &bond) == MARKET_REGULAR_CLOSE);
+
+    time_t september_30 = midnight - 63 * 86400;
+    assert(market_minute_day(september_30 + 7 * 86400 + 16 * 3600) == september_30);
+    assert(market_minute_day(september_30 + 8 * 86400 + 9 * 3600) == september_30);
+    assert(market_minute_day(september_30 + 8 * 86400 + 10 * 3600) == september_30 + 8 * 86400);
+    assert(!market_minute_day(0) && !market_minute_day(1799026200));
 }
 
 static const char qt_sample[] = "v_sh510300=\"1~ETF~510300~4.151~4.159~4.156~10362572~0~0~"

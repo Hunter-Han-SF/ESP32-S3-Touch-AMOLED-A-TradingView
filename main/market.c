@@ -14,7 +14,13 @@
 #include "freertos/task.h"
 
 #define CHART_SLOTS 8
+/* IDF builds the GET line and the first header in the same TX buffer. */
+#define QUOTE_LIST_BYTES (9 * DASH_QUOTES_MAX)
+#define HTTP_TX_BYTES (QUOTE_LIST_BYTES + 256)
+#define QUOTE_BODY_LIMIT (1024 * DASH_QUOTES_MAX)
 #define HTTP_BUDGET_MS 5000
+#define SPARK_HTTP_MS 1800
+#define SPARK_GAP_MS 5000
 #define SECTOR_INTERVAL_MS 60000
 #define NEVER INT64_MAX
 
@@ -33,13 +39,39 @@ typedef struct {
 typedef struct {
     chart_t data;
     int64_t received_ms;
+    bool prefetched;
 } chart_slot_t;
 
 typedef struct {
+    char symbols[DASH_SPARK_VISIBLE][10];
+    uint32_t joined[DASH_SPARK_VISIBLE]; /* stable across reorder while this symbol stays visible */
+    size_t count;
+    uint32_t version;
+} spark_view_t;
+
+typedef struct {
+    char symbol[10];
+    dash_watch_spark_t data;
+    time_t window; /* opening, regular close or applicable after-hours close */
+    int64_t due;
+    unsigned failures;
+} spark_slot_t;
+
+typedef struct {
+    uint32_t view_version, spark_version;
+    const char *spark_symbol;
+    int64_t deadline;
+} http_guard_t;
+
+typedef struct {
     chart_slot_t cache[CHART_SLOTS];
-    union { chart_t chart; sector_snapshot_t sectors; } incoming;
-    char body[MARKET_BODY_LIMIT + 1];
+    spark_slot_t sparks[DASH_WATCH_MAX];
+    time_t spark_day;
+    uint32_t spark_generation;
+    union { chart_t chart; sector_snapshot_t sectors; dash_portfolio_t portfolio; } incoming;
+    char body[(QUOTE_BODY_LIMIT > MARKET_BODY_LIMIT ? QUOTE_BODY_LIMIT : MARKET_BODY_LIMIT) + 1];
     dash_config_t config;
+    dash_portfolio_t portfolio;
 } market_memory_t;
 
 typedef struct {
@@ -51,7 +83,7 @@ typedef struct {
 typedef struct {
     unsigned valid, published;
     time_t oldest;
-    bool sina;
+    bool sina, first_holding_quote;
 } batch_t;
 
 /* Only the worker owns the transport, parser scratch, source selection and deadlines. */
@@ -63,6 +95,7 @@ static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t cache_mutex;
 static TaskHandle_t worker;
 static view_t view = {.page = PAGE_MARKET, .awake = true, .version = 1};
+static spark_view_t spark_view = {.version = 1};
 static bool manual, starting, busy;
 static uint32_t busy_version;
 static const char *status = "等待联网";
@@ -169,6 +202,35 @@ void dash_data_view(page_t page, const security_t *selected, chart_period_t peri
     if (changed && task) xTaskNotifyGive(task);
 }
 
+static int visible_index(const spark_view_t *v, const char *symbol)
+{
+    for (size_t i = 0; i < v->count; ++i) if (!strcmp(v->symbols[i], symbol)) return (int)i;
+    return -1;
+}
+
+void dash_watch_spark_view(const char symbols[][10], size_t count)
+{
+    spark_view_t next = {0};
+    for (size_t i = 0; symbols && i < count && i < DASH_SPARK_VISIBLE; ++i) {
+        if (market_symbol_valid(symbols[i]) && visible_index(&next, symbols[i]) < 0)
+            strcpy(next.symbols[next.count++], symbols[i]);
+    }
+    portENTER_CRITICAL(&lock);
+    bool changed = next.count != spark_view.count || memcmp(next.symbols, spark_view.symbols, sizeof(next.symbols));
+    if (changed) {
+        next.version = spark_view.version + 1;
+        if (!next.version) next.version = 1;
+        for (size_t i = 0; i < next.count; ++i) {
+            int old = visible_index(&spark_view, next.symbols[i]);
+            next.joined[i] = old >= 0 ? spark_view.joined[old] : next.version;
+        }
+        spark_view = next;
+    }
+    TaskHandle_t task = worker;
+    portEXIT_CRITICAL(&lock);
+    if (changed && task) xTaskNotifyGive(task);
+}
+
 void dash_data_refresh(void)
 {
     portENTER_CRITICAL(&lock);
@@ -177,6 +239,15 @@ void dash_data_refresh(void)
     TaskHandle_t task = worker;
     portEXIT_CRITICAL(&lock);
     if (request && task) xTaskNotifyGive(task);
+}
+
+void dash_data_portfolio_changed(void)
+{
+    /* The worker rereads the committed revision, even if asleep or busy with an old batch. */
+    portENTER_CRITICAL(&lock);
+    TaskHandle_t task = worker;
+    portEXIT_CRITICAL(&lock);
+    if (task) xTaskNotifyGive(task);
 }
 
 /* The newest validation selects between plain and adjusted histories for the public lookup. */
@@ -204,12 +275,143 @@ bool dash_chart_get(const char *symbol, chart_period_t period, chart_t *out)
     return i >= 0;
 }
 
-static bool publish_chart(int64_t now)
+static const security_t *watch_security(const char *symbol)
+{
+    const dash_config_t *cfg = &memory->config;
+    for (size_t i = 0; i < cfg->count && i < DASH_WATCH_MAX; ++i)
+        if (!strcmp(cfg->watch[i].symbol, symbol)) return &cfg->watch[i];
+    return NULL;
+}
+
+static spark_slot_t *spark_slot(const char *symbol)
+{
+    for (size_t i = 0; i < DASH_WATCH_MAX; ++i)
+        if (!strcmp(memory->sparks[i].symbol, symbol)) return &memory->sparks[i];
+    return NULL;
+}
+
+bool dash_watch_spark_get(const char *symbol, dash_watch_spark_t *out)
+{
+    if (!out) return false;
+    out->count = 0;
+    if (!cache_mutex || !market_symbol_valid(symbol)) return false;
+    xSemaphoreTake(cache_mutex, portMAX_DELAY);
+    const spark_slot_t *s = memory ? spark_slot(symbol) : NULL;
+    if (s && s->data.count) *out = s->data;
+    xSemaphoreGive(cache_mutex);
+    return out->count != 0;
+}
+
+uint32_t dash_watch_spark_generation(void)
+{
+    if (!cache_mutex) return 0;
+    xSemaphoreTake(cache_mutex, portMAX_DELAY);
+    uint32_t gen = memory ? memory->spark_generation : 0;
+    xSemaphoreGive(cache_mutex);
+    return gen;
+}
+
+static time_t spark_window(time_t day, time_t wall, const security_t *s)
+{
+    time_t close = day + 15 * 3600;
+    if (wall < close) return day;
+    if (wall >= close + 1800 && market_session(close + 600, s) == MARKET_AFTER_HOURS) return close + 1800;
+    return close;
+}
+
+/* Called under cache_mutex. A repeated validation can settle a window without redrawing the UI. */
+static bool store_spark(spark_slot_t *s, const dash_watch_spark_t *next, time_t day, time_t fetched, const security_t *security)
+{
+    const dash_watch_spark_t *old = &s->data;
+    time_t tail = next->points[next->count - 1].asof;
+    if (old->count) {
+        time_t last = old->points[old->count - 1].asof;
+        if (tail < last || (tail == last && next->count < old->count)) return false;
+    }
+    bool changed = old->count != next->count;
+    for (size_t i = 0; !changed && i < next->count; ++i)
+        changed = old->points[i].asof != next->points[i].asof || old->points[i].price != next->points[i].price;
+    if (changed) {
+        s->data = *next;
+        ++memory->spark_generation;
+    }
+    time_t window = spark_window(day, fetched, security);
+    if (s->window != window) s->failures = 0;
+    s->window = window;
+    s->due = NEVER;
+    /* A just-closed feed may still stop at the preceding minute. Publish those real
+     * points immediately and allow two spaced checks while the final print settles. */
+    if (window > day && tail < window && fetched < window + 300 && s->failures < 2) {
+        ++s->failures;
+        s->due = monotonic_ms() + 60000 * s->failures;
+    }
+    return true;
+}
+
+static void sync_spark_slots(time_t day, bool config_changed)
+{
+    if (!config_changed && (!day || day == memory->spark_day)) return;
+    xSemaphoreTake(cache_mutex, portMAX_DELAY);
+    for (size_t i = 0; i < DASH_WATCH_MAX; ++i) {
+        spark_slot_t *s = &memory->sparks[i];
+        bool removed = config_changed && s->symbol[0] && !watch_security(s->symbol);
+        if (s->data.count && (removed || (day && (s->data.points[0].asof < day || s->data.points[0].asof >= day + 86400)))) {
+            s->data.count = 0;
+            ++memory->spark_generation;
+        }
+        if (removed) *s = (spark_slot_t){0};
+    }
+    if (day) memory->spark_day = day;
+    if (config_changed) {
+        for (size_t i = 0; i < memory->config.count && i < DASH_WATCH_MAX; ++i) {
+            const char *symbol = memory->config.watch[i].symbol;
+            if (!market_symbol_valid(symbol) || spark_slot(symbol)) continue;
+            spark_slot_t *s = spark_slot("");
+            if (!s) break;
+            strcpy(s->symbol, symbol);
+            int idx = chart_index(symbol, PERIOD_MINUTE);
+            dash_watch_spark_t points = {0};
+            if (idx >= 0 && market_chart_spark(&memory->cache[idx].data, day, &points))
+                store_spark(s, &points, day, memory->cache[idx].data.fetched, &memory->config.watch[i]);
+        }
+    }
+    xSemaphoreGive(cache_mutex);
+}
+
+static bool http_current(http_guard_t guard)
+{
+    if (!guard.view_version) return true;
+    network_status_t net;
+    dash_network_status(&net);
+    if (!net.online) return false;
+    if (guard.spark_version) {
+        uint32_t config_revision, portfolio_revision;
+        dash_store_revisions(&config_revision, &portfolio_revision);
+        if (config_revision != memory->config.revision) return false;
+    }
+    portENTER_CRITICAL(&lock);
+    bool current = view.version == guard.view_version;
+    if (current && guard.spark_version) {
+        int i = visible_index(&spark_view, guard.spark_symbol);
+        current = i >= 0 && spark_view.joined[i] == guard.spark_version && view.page == PAGE_WATCH && view.awake && !manual;
+    }
+    portEXIT_CRITICAL(&lock);
+    return current;
+}
+
+static bool publish_chart(int64_t now, http_guard_t guard)
 {
     chart_t *c = &memory->incoming.chart;
+    spark_slot_t *s = c->period == PERIOD_MINUTE ? spark_slot(c->symbol) : NULL;
+    time_t day = s ? market_minute_day(c->fetched) : 0;
+    dash_watch_spark_t points = {0};
+    bool has_spark = s && market_chart_spark(c, day, &points);
     xSemaphoreTake(cache_mutex, portMAX_DELAY);
+    if (guard.spark_version && (!has_spark || !http_current(guard))) {
+        xSemaphoreGive(cache_mutex);
+        return false;
+    }
     int current = chart_index(c->symbol, c->period);
-    int slot = 0;
     bool valid = true;
     if (current >= 0) {
         const chart_t *old = &memory->cache[current].data;
@@ -219,15 +421,26 @@ static bool publish_chart(int64_t now)
         /* A single duplicate last row must not displace a complete cached history. */
         if (!date && !tail && old->adjusted == c->adjusted && c->count < old->count) valid = false;
     }
+    if (valid && has_spark) {
+        bool accepted = store_spark(s, &points, day, c->fetched, watch_security(c->symbol));
+        if (guard.spark_version && !accepted) valid = false;
+    }
     if (valid) {
+        chart_slot_t *slot = NULL;
         for (int i = 0; i < CHART_SLOTS; ++i) {
             chart_slot_t *e = &memory->cache[i];
             if (e->data.count && e->data.period == c->period && e->data.adjusted == c->adjusted &&
-                !strcmp(e->data.symbol, c->symbol)) { slot = i; break; }
-            if (e->received_ms < memory->cache[slot].received_ms) slot = i;
+                !strcmp(e->data.symbol, c->symbol)) { slot = e; break; }
+            /* Background charts can use empty slots or replace other prefetched charts. */
+            if (guard.spark_version && e->data.count && !e->prefetched) continue;
+            if (!slot || !e->data.count || (slot->data.count && e->received_ms < slot->received_ms)) slot = e;
         }
-        memcpy(&memory->cache[slot].data, c, offsetof(chart_t, points) + c->count * sizeof(c->points[0]));
-        memory->cache[slot].received_ms = now;
+        if (slot) {
+            bool foreground = slot->data.count && slot->data.period == c->period && !strcmp(slot->data.symbol, c->symbol) && !slot->prefetched;
+            memcpy(&slot->data, c, offsetof(chart_t, points) + c->count * sizeof(c->points[0]));
+            slot->received_ms = now;
+            slot->prefetched = guard.spark_version && !foreground;
+        }
     }
     xSemaphoreGive(cache_mutex);
     return valid;
@@ -246,25 +459,21 @@ static esp_err_t on_http_event(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
-static bool set_remaining_timeout(int64_t deadline, uint32_t sector_version)
+static bool set_remaining_timeout(int64_t deadline, http_guard_t guard)
 {
-    if (sector_version) {
-        network_status_t net;
-        dash_network_status(&net);
-        if (!net.online || read_view().version != sector_version) return false;
-    }
     int64_t left = deadline - monotonic_ms();
-    return left > 0 && esp_http_client_set_timeout_ms(client, (int)left) == ESP_OK;
+    return left > 0 && http_current(guard) && esp_http_client_set_timeout_ms(client, (int)left) == ESP_OK;
 }
 
-static size_t read_http(const char *url, const char *referer, size_t limit, uint32_t sector_version)
+static size_t read_http(const char *url, const char *referer, size_t limit, http_guard_t guard)
 {
     int64_t start = monotonic_ms(), deadline = start + HTTP_BUDGET_MS;
+    if (guard.deadline && guard.deadline < deadline) deadline = guard.deadline;
     if (client && start - last_http_ms > 15000) release_client();
     if (!client) {
         esp_http_client_config_t cfg = {.url = url, .crt_bundle_attach = esp_crt_bundle_attach,
             .transport_type = HTTP_TRANSPORT_OVER_SSL, .timeout_ms = HTTP_BUDGET_MS,
-            .disable_auto_redirect = true, .buffer_size = 1024, .buffer_size_tx = 768,
+            .disable_auto_redirect = true, .buffer_size = 1024, .buffer_size_tx = HTTP_TX_BYTES,
             .user_agent = "Mozilla/5.0 (ESP32 Market Dashboard)", .event_handler = on_http_event};
         client = esp_http_client_init(&cfg);
     /* IDF set_url replaces Host and closes the old TLS connection on a host change. */
@@ -273,13 +482,13 @@ static size_t read_http(const char *url, const char *referer, size_t limit, uint
     /* Both a fixed length and chunked/EOF framing are accepted only after complete reception. */
     close_after_response = false;
     if (esp_http_client_set_header(client, "Referer", referer) != ESP_OK ||
-        !set_remaining_timeout(deadline, sector_version) || esp_http_client_open(client, 0) != ESP_OK ||
-        !set_remaining_timeout(deadline, sector_version)) goto fail;
+        !set_remaining_timeout(deadline, guard) || esp_http_client_open(client, 0) != ESP_OK ||
+        !set_remaining_timeout(deadline, guard)) goto fail;
     int64_t declared = esp_http_client_fetch_headers(client);
     if (declared < 0 || declared > (int64_t)limit || esp_http_client_get_status_code(client) != 200) goto fail;
     size_t used = 0;
     for (;;) {
-        if (!set_remaining_timeout(deadline, sector_version)) goto fail;
+        if (!set_remaining_timeout(deadline, guard)) goto fail;
         size_t room = limit + 1 - used;
         int n = esp_http_client_read(client, memory->body + used, room < 1024 ? (int)room : 1024);
         if (n < 0) goto fail;
@@ -298,6 +507,32 @@ fail:
     return 0;
 }
 
+static const security_t *held_security(const dash_portfolio_t *pf, const char *symbol)
+{
+    for (size_t i = 0; i < pf->count && i < DASH_POS_MAX; ++i) {
+        if (!strcmp(pf->items[i].security.symbol, symbol)) return &pf->items[i].security;
+    }
+    return NULL;
+}
+
+static bool same_holdings(const dash_portfolio_t *before, const dash_portfolio_t *after)
+{
+    if (before->count != after->count) return false;
+    for (size_t i = 0; i < after->count && i < DASH_POS_MAX; ++i) {
+        const security_t *s = &after->items[i].security;
+        const security_t *old = held_security(before, s->symbol);
+        if (!old || old->kind != s->kind) return false;
+    }
+    return true;
+}
+
+static void add_subscription(const security_t **list, size_t *count, const security_t *s)
+{
+    if (!market_symbol_valid(s->symbol)) return;
+    for (size_t i = 0; i < *count; ++i) if (!strcmp(list[i]->symbol, s->symbol)) return;
+    list[(*count)++] = s;
+}
+
 static size_t subscriptions(const view_t *v, const security_t **list)
 {
     size_t count = 0;
@@ -305,8 +540,11 @@ static size_t subscriptions(const view_t *v, const security_t **list)
         for (size_t i = 0; i < 3; ++i) list[count++] = &dash_indices[i];
     } else if (v->page == PAGE_WATCH) {
         for (int i = 0; i < memory->config.count && i < DASH_WATCH_MAX; ++i) {
-            const security_t *s = &memory->config.watch[i];
-            if (market_symbol_valid(s->symbol)) list[count++] = s;
+            add_subscription(list, &count, &memory->config.watch[i]);
+        }
+    } else if (v->page == PAGE_PORTFOLIO) {
+        for (int i = 0; i < memory->portfolio.count && i < DASH_POS_MAX; ++i) {
+            add_subscription(list, &count, &memory->portfolio.items[i].security);
         }
     } else if (v->page == PAGE_DETAIL && market_symbol_valid(v->selected.symbol)) list[count++] = &v->selected;
     return count;
@@ -315,29 +553,35 @@ static size_t subscriptions(const view_t *v, const security_t **list)
 static batch_t fetch_quotes(bool sina, const security_t **list, size_t count, bool publish)
 {
     batch_t result = {.sina = sina};
-    char url[72 + 9 * DASH_QUOTES_MAX];
+    if (!count || count > DASH_QUOTES_MAX) return result;
+    char url[sizeof("https://hq.sinajs.cn/list=") + QUOTE_LIST_BYTES];
     strcpy(url, sina ? "https://hq.sinajs.cn/list=" : "https://qt.gtimg.cn/q=");
+    char *end = url + strlen(url);
     for (size_t i = 0; i < count; ++i) {
-        if (i) strcat(url, ",");
-        strcat(url, list[i]->symbol);
+        if (i) *end++ = ',';
+        memcpy(end, list[i]->symbol, 8); /* subscriptions only supplies normalized symbols */
+        end += 8;
     }
-    if (!count || !read_http(url, sina ? "https://finance.sina.com.cn/" : tencent_referer, MARKET_BODY_LIMIT, 0))
-        return result;
+    *end = 0;
+    if (!read_http(url, sina ? "https://finance.sina.com.cn/" : tencent_referer, QUOTE_BODY_LIMIT, (http_guard_t){0})) return result;
     time_t fetched = time(NULL);
     char *cursor = memory->body;
-    uint32_t seen = 0;
+    bool seen[DASH_QUOTES_MAX] = {false};
     for (char *line = strtok_r(cursor, "\r\n", &cursor); line; line = strtok_r(NULL, "\r\n", &cursor)) {
         for (size_t i = 0; i < count; ++i) {
-            uint32_t bit = 1u << i;
             quote_t q;
-            if ((seen & bit) || !market_quote_parse(line, sina, list[i], fetched, &q)) continue;
-            seen |= bit;
+            if (seen[i] || !market_quote_parse(line, sina, list[i], fetched, &q)) continue;
+            seen[i] = true;
             ++result.valid;
             if (!result.oldest || q.asof < result.oldest) result.oldest = q.asof;
-            quote_t old;
-            if (publish && (!dash_quote_get(q.symbol, &old) || old.asof <= q.asof)) {
-                dash_quote_put(&q);
-                ++result.published;
+            if (publish) {
+                quote_t old;
+                bool cached = dash_quote_get(q.symbol, &old);
+                if (!cached || old.asof <= q.asof) {
+                    dash_quote_put(&q);
+                    ++result.published;
+                    if (!cached && held_security(&memory->portfolio, q.symbol)) result.first_holding_quote = true;
+                }
             }
             break;
         }
@@ -377,7 +621,7 @@ static const security_t *chart_security(const view_t *v)
     return NULL;
 }
 
-static bool fetch_chart(const security_t *s, chart_period_t period)
+static bool fetch_chart(const security_t *s, chart_period_t period, http_guard_t guard)
 {
     char url[160];
     if (period == PERIOD_MINUTE) {
@@ -388,9 +632,9 @@ static bool fetch_chart(const security_t *s, chart_period_t period)
         snprintf(url, sizeof(url), "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,%s,,,120,%s",
                  s->symbol, periods[period], qfq ? "qfq" : "");
     }
-    size_t length = read_http(url, tencent_referer, MARKET_BODY_LIMIT, 0);
+    size_t length = read_http(url, tencent_referer, MARKET_BODY_LIMIT, guard);
     return length && market_chart_parse(memory->body, length, s, period, time(NULL), &memory->incoming.chart) &&
-           publish_chart(monotonic_ms());
+           publish_chart(monotonic_ms(), guard);
 }
 
 static int quote_interval(market_session_t session, time_t utc)
@@ -456,9 +700,56 @@ static int64_t cached_chart_due(const security_t *s, chart_period_t period, int 
     /* Only the worker modifies chart slots. UI readers exclusively copy under cache_mutex. */
     int i = chart_index(s->symbol, period);
     if (i < 0) return 0;
-    const chart_slot_t *slot = &memory->cache[i];
+    chart_slot_t *slot = &memory->cache[i];
+    slot->prefetched = false; /* A visited detail/index chart has foreground cache priority. */
     if ((now + 28800) / 86400 != (slot->data.fetched + 28800) / 86400) return 0;
     return interval ? slot->received_ms + (period == PERIOD_MINUTE ? 60000 : 300000) : NEVER;
+}
+
+/* The quote/manual/detail paths run first. One visible history may use the remaining
+ * quote interval. A different viewport, page, store revision or refresh cancels it. */
+static int64_t poll_watch_spark(uint32_t version, time_t day, time_t wall, int64_t quote_at, int64_t *earliest)
+{
+    int64_t now = monotonic_ms();
+    if (!day || quote_at < now + 350) return NEVER;
+    if (now < *earliest) return *earliest;
+    portENTER_CRITICAL(&lock);
+    spark_view_t visible = spark_view;
+    portEXIT_CRITICAL(&lock);
+    spark_slot_t *next = NULL;
+    uint32_t membership = 0;
+    const security_t *security = NULL;
+    for (size_t i = 0; i < visible.count; ++i) {
+        spark_slot_t *s = spark_slot(visible.symbols[i]);
+        if (!s) continue;
+        const security_t *candidate = watch_security(s->symbol);
+        time_t window = spark_window(day, wall, candidate);
+        if (s->window != window) {
+            s->window = window;
+            s->due = 0;
+            s->failures = 0;
+        }
+        if (!next || s->due < next->due) {
+            next = s;
+            membership = visible.joined[i];
+            security = candidate;
+        }
+    }
+    if (!next || now < next->due) return next ? next->due : NEVER;
+    int64_t deadline = now + SPARK_HTTP_MS;
+    if (deadline > quote_at - 100) deadline = quote_at - 100;
+    http_guard_t guard = {.view_version = version, .spark_version = membership,
+                          .spark_symbol = next->symbol, .deadline = deadline};
+    if (!security || !http_current(guard)) return NEVER;
+    bool ok = fetch_chart(security, PERIOD_MINUTE, guard);
+    now = monotonic_ms();
+    *earliest = now + SPARK_GAP_MS;
+    if (!ok && http_current(guard)) {
+        ++next->failures;
+        next->due = next->failures == 1 ? now + 60000 : next->failures == 2 ? now + 300000 : NEVER;
+        *earliest = now + 15000;
+    }
+    return *earliest;
 }
 
 static bool any_snapshot(const security_t **list, size_t n)
@@ -524,7 +815,7 @@ static int64_t poll_sectors(sector_poll_t *poll, uint32_t version, market_sessio
     if (now < due || read_view().version != version) return due;
     poll->manual_version = 0;
     set_busy(version, true);
-    size_t length = read_http(sector_url, "https://quote.eastmoney.com/", MARKET_SECTOR_BODY_LIMIT, version);
+    size_t length = read_http(sector_url, "https://quote.eastmoney.com/", MARKET_SECTOR_BODY_LIMIT, (http_guard_t){.view_version = version});
     sector_snapshot_t *next = &memory->incoming.sectors;
     bool valid = length && market_sector_parse(memory->body, length, time(NULL), next) && sector_times_current(next);
     time_t oldest = valid ? next->asof : 0;
@@ -559,39 +850,64 @@ static int64_t poll_sectors(sector_poll_t *poll, uint32_t version, market_sessio
     return eligible_at(poll->due, poll->earliest);
 }
 
+static void checkpoint_if_due(int64_t *due, int64_t now)
+{
+    if (now < *due) return;
+    dash_quotes_checkpoint();
+    *due = now + 900000;
+}
+
 static void market_worker(void *unused)
 {
     (void)unused;
     int64_t quote_due = 0, chart_due = 0, checkpoint = 0, earliest_quote = 0, earliest_chart = 0;
-    int64_t last_success = -1;
+    int64_t last_success = -1, earliest_spark = 0;
     unsigned quote_errors = 0, chart_errors = 0, close_rechecks = 0;
-    uint32_t last_version = 0, last_revision = 0;
+    uint32_t last_version = 0;
     int last_source = -1;
     market_session_t last_session = MARKET_NO_TIME;
     source_state_t src = {0};
     sector_poll_t sectors = {0};
-    bool connected = false, first_snapshot = true;
+    bool connected = false, first_snapshot = true, loaded = false;
     while (true) {
         view_t v = read_view();
+        uint32_t cfg_revision, pf_revision;
+        dash_store_revisions(&cfg_revision, &pf_revision);
+        bool new_cfg = loaded && cfg_revision != memory->config.revision;
+        bool new_pf = loaded && pf_revision != memory->portfolio.revision;
+        bool new_holdings = false;
+        if (!loaded || new_cfg) dash_config_get(&memory->config);
+        if (!loaded || new_pf) {
+            dash_portfolio_t *next_pf = &memory->incoming.portfolio;
+            dash_portfolio_get(next_pf);
+            new_holdings = new_pf && !same_holdings(&memory->portfolio, next_pf);
+            memory->portfolio = *next_pf;
+        }
+        if (new_cfg || new_pf) checkpoint = 0;
+        time_t wall = time(NULL);
+        bool sync_watch = !loaded || new_cfg;
+        time_t spark_day = (sync_watch || (v.awake && v.page == PAGE_WATCH)) ? market_minute_day(wall) : 0;
+        sync_spark_slots(spark_day, sync_watch);
+        loaded = true;
         if (!v.awake) {
             release_client();
             set_status(v.version, "息屏");
             connected = false;
+            checkpoint_if_due(&checkpoint, monotonic_ms());
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
         }
-        dash_config_get(&memory->config);
         const security_t *list[DASH_QUOTES_MAX];
         size_t count = subscriptions(&v, list);
         network_status_t network;
         dash_network_status(&network);
-        time_t wall = time(NULL);
         market_session_t session = market_session(wall, v.page == PAGE_DETAIL ? &v.selected : NULL);
         bool ready = network.online && session != MARKET_NO_TIME;
         int interval = quote_interval(session, wall);
         int64_t now = monotonic_ms();
         if (client && now - last_http_ms > 15000) release_client();
-        bool new_view = v.version != last_version, new_cfg = memory->config.revision != last_revision;
+        bool new_view = v.version != last_version;
+        bool refresh_list = new_cfg || (new_holdings && v.page == PAGE_PORTFOLIO);
         bool boundary = session != last_session;
         int mode = memory->config.source_mode;
         if (last_source != mode) { src = (source_state_t){0}; last_source = mode; }
@@ -600,7 +916,7 @@ static void market_worker(void *unused)
         if (force) manual = false;
         portEXIT_CRITICAL(&lock);
         const security_t *chart = chart_security(&v);
-        bool activated = new_view || new_cfg || (!connected && ready);
+        bool activated = new_view || refresh_list || (!connected && ready);
         if (activated || boundary || force) {
             quote_due = 0;
             quote_errors = chart_errors = close_rechecks = 0;
@@ -610,7 +926,7 @@ static void market_worker(void *unused)
                 quote_due = chart_due = NEVER;
                 set_status(v.version, any_snapshot(list, count) ? "休市快照" : "休市 · 可刷新");
             }
-            if (new_view || new_cfg) last_success = -1;
+            if (new_view || refresh_list) last_success = -1;
         }
         int64_t sector_at = NEVER;
         if (!ready) {
@@ -620,7 +936,7 @@ static void market_worker(void *unused)
             sector_at = poll_sectors(&sectors, v.version, session, wall, now, force);
             now = monotonic_ms();
         } else if (!count) {
-            set_status(v.version, v.page == PAGE_WATCH ? "自选为空" : "已联网");
+            set_status(v.version, v.page == PAGE_WATCH ? "自选为空" : v.page == PAGE_PORTFOLIO ? "持仓为空" : "已联网");
         } else {
             bool quote_work = now >= eligible_at(quote_due, earliest_quote);
             bool chart_work = chart && now >= eligible_at(chart_due, earliest_chart);
@@ -643,7 +959,7 @@ static void market_worker(void *unused)
                         quote_due = now + close_rechecks * 60000;
                         if (chart) chart_due = quote_due;
                     }
-                    if (result.published && first_snapshot) {
+                    if (result.published && (first_snapshot || result.first_holding_quote)) {
                         first_snapshot = false;
                         checkpoint = 0;
                     }
@@ -662,7 +978,7 @@ static void market_worker(void *unused)
                 }
             }
             if (chart_work && read_view().version == v.version) {
-                bool success = fetch_chart(chart, v.period);
+                bool success = fetch_chart(chart, v.period, (http_guard_t){0});
                 now = monotonic_ms();
                 earliest_chart = now + 1200;
                 if (success) {
@@ -674,19 +990,19 @@ static void market_worker(void *unused)
             if (quote_work || chart_work) set_busy(v.version, false);
         }
         bool closed = session == MARKET_REGULAR_CLOSE || session == MARKET_WAIT_AFTER || session == MARKET_CLOSED;
-        if (now >= checkpoint || (new_cfg && last_revision) || (boundary && closed)) {
-            dash_quotes_checkpoint();
-            checkpoint = now + 900000;
-        }
+        if (boundary && closed) checkpoint = 0;
+        checkpoint_if_due(&checkpoint, now);
         last_version = v.version;
-        last_revision = memory->config.revision;
         last_session = session;
         connected = ready;
         TickType_t wait = pdMS_TO_TICKS(1000);
         if (ready && v.sectors) wait = poll_wait_ticks(sector_at, NEVER);
         else if (ready && count) {
+            int64_t quote_at = eligible_at(quote_due, earliest_quote);
             int64_t chart_at = chart ? eligible_at(chart_due, earliest_chart) : NEVER;
-            wait = poll_wait_ticks(eligible_at(quote_due, earliest_quote), chart_at);
+            if (v.page == PAGE_WATCH && !force && quote_due != 0)
+                chart_at = poll_watch_spark(v.version, spark_day, wall, quote_at, &earliest_spark);
+            wait = poll_wait_ticks(quote_at, chart_at);
         }
         ulTaskNotifyTake(pdTRUE, wait);
     }

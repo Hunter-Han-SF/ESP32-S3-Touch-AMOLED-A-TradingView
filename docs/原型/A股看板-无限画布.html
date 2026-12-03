@@ -847,7 +847,7 @@
         "PWR（AXP2101 PWRON）短按息屏或唤醒，长按关机（硬件行为）",
         "KEY（GPIO18）短按翻页，详情页短按切换周期，长按回大盘",
         "大盘上滑到热力、下滑回指数，电脑也可用滚轮或 ↑ / ↓。右侧两位置页标只指示当前屏",
-        "从左边缘右滑返回详情来源页。按键在上时底部显示三键提示，侧放时收起"
+        "从左边缘右滑返回详情来源页。四向共用相同的屏幕空间，三键用法在手机管理页查看"
       ]
     },
     "deliveryStandards": {
@@ -934,7 +934,7 @@
     "context": "01 项目背景",
     "designSystem": "02 设计系统",
     "deliverables": "03 正式设计稿",
-    "nextSprint": "04 下一 Sprint · 持仓"
+    "nextSprint": "04 持仓方案与交互设计"
   },
   "demoTitle": "A股看板",
   "designSystemCards": {
@@ -1472,9 +1472,20 @@
 
     const sprintY = maxY(states, 100);
     addSection(sprintY, S.sections.nextSprint);
-    const draft = document.getElementById('portfolio-draft');
-    const portfolio = addPage(X0, sprintY + 70, W, W, '持仓 · 概念稿', draft.innerHTML);
-    addNote(rightOf(portfolio, GAP), sprintY + 70, '下一 Sprint', '总市值、当日盈亏和逐只持仓的估算示例。数量与成本由用户在手机端录入。');
+    const portfolioCore = previewRow(X0, sprintY + 70, [
+      ['持仓 · 浮动盈亏总览', 'p=portfolio'],
+      ['持仓 · 当日盈亏视图', 'p=portfolio&col=day'],
+      ['持仓 · 市值占比视图', 'p=portfolio&col=val'],
+      ['持仓 · 隐私打码模式', 'p=portfolio&priv=1'],
+      ['持仓个股详情 · 成本线', 'p=portfolio&s=SH600519&per=日K']
+    ]);
+    const pfStatesY = maxY(portfolioCore, 76);
+    const pfNote = addNote(X0, pfStatesY, '本地计算 · 零云端部署', '所有市值与盈亏由 ESP32-S3 本地定点计算（单轮 < 20 µs），持仓存独立 NVS 键 pos_v1，通过板载局域网 portal.html 录入。点卡片标题可进可交互原型，并在底部打开「手机端持仓管理」联调。');
+    previewRow(rightOf(pfNote, GAP), pfStatesY, [
+      ['空持仓引导', 'p=portfolio&st=empty'],
+      ['加载中 · 持仓骨架', 'p=portfolio&st=loading'],
+      ['数据源异常 · 离线持仓', 'p=portfolio&st=error']
+    ]);
     return {designs: r3, 'next-sprint': sprintY};
   }
 
