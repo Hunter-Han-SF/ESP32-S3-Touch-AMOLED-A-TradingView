@@ -58,6 +58,42 @@ static void check_mode_cards(orientation_mode_t mode) {
     }
 }
 
+static void check_body_space(lv_obj_t *child, bool tabs) {
+    lv_obj_t *body = scroll_body(child), *parent = lv_obj_get_parent(body);
+    lv_area_t r = bounds(body);
+    CHECK(r.x1 == D_BODY_X && r.x2 == D_SCREEN_SIZE - D_BODY_X - 1 && r.y1 == D_BODY_Y);
+    CHECK(r.y2 == (tabs ? D_BODY_Y + D_BODY_H : D_DETAIL_BOTTOM) - 1);
+    for (unsigned i = 0; i < lv_obj_get_child_count(parent); ++i) {
+        lv_obj_t *o = lv_obj_get_child(parent, i);
+        /* Include hidden and empty frame labels so merely hiding the old hint still fails. */
+        if (lv_obj_check_type(o, &lv_label_class)) CHECK(bounds(o).y1 < r.y1);
+    }
+    lv_obj_t *nav = find_action(screen, "时钟");
+    CHECK(!!nav == tabs);
+    if (tabs) {
+        lv_area_t bar = bounds(lv_obj_get_parent(nav));
+        CHECK(bar.y1 == D_FOOTER_Y && bar.y1 - r.y2 == 5 && lv_area_get_height(&bar) == D_FOOTER_H);
+        CHECK(bar.y1 > 422 && bar.y2 < D_SCREEN_SIZE);
+    } else CHECK(r.y2 >= 457 && r.y2 < D_SCREEN_SIZE);
+}
+
+static void four_edge_layout(void) {
+    for (int side = EDGE_TOP; side <= EDGE_BOTTOM; ++side) {
+        orient((key_edge_t)side);
+        CHECK(edge == (key_edge_t)side);
+        key(INPUT_HOME);
+        check_body_space(find_action(screen, dash_indices[0].name), true);
+        tap_action(dash_indices[0].name);
+        check_body_space(find_action(screen, "分时"), false);
+        key(INPUT_NEXT); CHECK(active_period == PERIOD_DAY);
+        key(INPUT_BACK); CHECK(page == PAGE_MARKET);
+        tap_action("设置");
+        tap_action("摆放模式");
+        check_body_space(find_action(screen, "随摆放旋转"), false);
+        key(INPUT_NEXT); CHECK(find_action(screen, "自动熄屏"));
+    }
+}
+
 static void phone_wins_replace(void) { phone_mode(MODE_ROTATE); }
 
 static void placement_cases(const char *frames) {
@@ -132,7 +168,7 @@ static void placement_cases(const char *frames) {
     tap_action("返回");
     CHECK(bounds(find_action(screen, "摆放模式")).y1 == scrolled);
     phone_mode(MODE_EDGE_PAGES); pump(800);
-    reveal(find_label(screen, "KEY 下一页 /"));
+    reveal(find_label(screen, "电源"));
     phone_mode(MODE_ROTATE); pump(800);
     lv_obj_t *body = scroll_body(find_action(screen, "摆放模式"));
     CHECK(lv_obj_get_scroll_y(body) > 0 && lv_obj_get_scroll_bottom(body) == 0);
@@ -155,5 +191,6 @@ static void placement_cases(const char *frames) {
     pump(800);
     CHECK(page == PAGE_CLOCK && edge == EDGE_RIGHT); /* delayed rotation, no stale page change */
     CHECK(!memcmp(saved_map, cfg.edge_page, sizeof(saved_map)));
-    puts("PASS placement rows, card ink and hit areas, idle frames, scroll/back, phone sync and conflicting saves");
+    four_edge_layout();
+    puts("PASS four orientations share the expanded list, navigation, detail and menu bounds; placement, scrolling and hardware keys");
 }

@@ -4,6 +4,11 @@
 #include "cJSON.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 /* This is the existing NVS station_v1 layout, including room for terminating NULs. */
 typedef struct { char ssid[33], password[65]; } stored_station_t;
@@ -349,13 +354,49 @@ static void search_api(void)
     assert(strstr(mock_response, "\"items\":[]"));
 }
 
-static void refresh_api(void)
+static void connect_lan(void)
 {
     mock_seed(&old_station, sizeof(old_station));
     assert(dash_network_start() == ESP_OK);
     mock_tick();
     mock_got_ip(&mock_sta, old_station.ssid, old_ip);
     mock_tick();
+}
+
+/* The loopback HTTP server forwards header fields and length-delimited bytes here.
+ * Keep the same authenticated C handlers and persistent device state across requests. */
+static void http_loopback(void)
+{
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    connect_lan();
+    char line[256], path[64], host[64], credential[48], type[48];
+    int length;
+    while (fgets(line, sizeof(line), stdin)) {
+        assert(sscanf(line, "%63s %63s %47s %47s %d", path, host, credential, type, &length) == 5);
+        assert(length >= -1 && length <= 65536);
+        char *body = NULL;
+        if (length >= 0) {
+            body = malloc((size_t)length + 1);
+            assert(body && fread(body, 1, length, stdin) == (size_t)length);
+            body[length] = '\0';
+        }
+        mock_content_type = strcmp(type, "-") ? type : NULL;
+        int status = mock_request(&mock_sta, host, (old_ip & 0xffffff00) | 50,
+                                  strcmp(credential, "-") ? credential : NULL, path, body);
+        free(body);
+        size_t size = strlen(mock_response);
+        printf("%d %zu %s\n", status, size, mock_response_type);
+        assert(fwrite(mock_response, 1, size, stdout) == size);
+        fflush(stdout);
+    }
+}
+
+static void refresh_api(void)
+{
+    connect_lan();
     pair_phone(&mock_sta, device().pairing_code);
 
     const struct { int base; const char *set_json; int status, stored; } changes[] = {
@@ -373,6 +414,324 @@ static void refresh_api(void)
         assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(cfg, "refresh")) == changes[i].stored);
         cJSON_Delete(cfg);
     }
+}
+
+static const char portfolio_path[] = "/api/portfolio";
+static const char empty_portfolio[] = "{\"items\":[],\"cash_cent\":0,\"privacy\":0}";
+
+static cJSON *parse_json(const char *text)
+{
+    cJSON *value = cJSON_ParseWithOpts(text, NULL, true);
+    assert(value);
+    return value;
+}
+static cJSON *field(const cJSON *obj, const char *key) { return cJSON_GetObjectItemCaseSensitive(obj, key); }
+
+static void expect_json(const cJSON *expected)
+{
+    cJSON *actual = parse_json(mock_response);
+    bool same = cJSON_Compare(actual, expected, true);
+    if (!same) {
+        char *want = cJSON_PrintUnformatted(expected);
+        fprintf(stderr, "Expected %s\nReceived %s\n", want, mock_response);
+        cJSON_free(want);
+    }
+    assert(same);
+    cJSON_Delete(actual);
+}
+
+/* A successful POST supplies the same full snapshot as a fresh GET. */
+static void portfolio_request(const char *body, int status, const cJSON *expected)
+{
+    request(&mock_sta, portfolio_path, body, token, status);
+    if (status == 200) expect_json(expected);
+    request(&mock_sta, portfolio_path, NULL, token, 200);
+    expect_json(expected);
+}
+static void post_patch(cJSON *base, cJSON *set, int status, const cJSON *expected)
+{
+    cJSON *patch = cJSON_CreateObject();
+    assert(cJSON_AddItemReferenceToObject(patch, "base", base));
+    assert(cJSON_AddItemReferenceToObject(patch, "set", set));
+    char *body = cJSON_PrintUnformatted(patch);
+    assert(body);
+    portfolio_request(body, status, expected);
+    cJSON_free(body);
+    cJSON_Delete(patch);
+}
+static void save_items(cJSON *rows, int status, const cJSON *expected)
+{
+    request(&mock_sta, portfolio_path, NULL, token, 200);
+    cJSON *current = parse_json(mock_response), *base = cJSON_CreateObject(), *set = cJSON_CreateObject();
+    assert(cJSON_AddItemReferenceToObject(base, "items", field(current, "items")));
+    assert(cJSON_AddItemReferenceToObject(set, "items", rows));
+    post_patch(base, set, status, expected);
+    cJSON_Delete(set);
+    cJSON_Delete(base);
+    cJSON_Delete(current);
+}
+static cJSON *holding(const char *symbol, const char *name, asset_kind_t kind, int shares, int64_t cost)
+{
+    cJSON *row = cJSON_CreateObject();
+    assert(cJSON_AddStringToObject(row, "symbol", symbol) && cJSON_AddStringToObject(row, "name", name));
+    assert(cJSON_AddNumberToObject(row, "kind", kind) && cJSON_AddNumberToObject(row, "shares", shares));
+    assert(cJSON_AddNumberToObject(row, "cost_milli", (double)cost));
+    return row;
+}
+
+static void save_form(cJSON *draft, const time_t *stamps)
+{
+    cJSON *expected = parse_json(empty_portfolio), *row;
+    int i = 0;
+    cJSON_ArrayForEach(row, draft) {
+        cJSON *saved = cJSON_Duplicate(row, true);
+        cJSON_DeleteItemFromObjectCaseSensitive(saved, "updated_at");
+        assert(cJSON_AddNumberToObject(saved, "updated_at", (double)stamps[i++]));
+        assert(cJSON_AddItemToArray(field(expected, "items"), saved));
+    }
+    save_items(draft, 200, expected);
+    cJSON_Delete(expected);
+}
+static void portfolio_form(void)
+{
+    cJSON *draft = cJSON_CreateArray();
+    cJSON *stock = holding("sz000001", "平安银行", ASSET_STOCK, 100, 123456);
+    cJSON *etf = holding("sh510300", "沪深三百ETF", ASSET_ETF, 200, -12345);
+    const time_t start = 1796176800;
+    mock_utc = start;
+    assert(cJSON_AddItemToArray(draft, stock));
+    save_form(draft, (time_t[]){start});
+    ++mock_utc;
+    assert(cJSON_AddItemToArray(draft, etf));
+    save_form(draft, (time_t[]){start, start + 1});
+    ++mock_utc;
+    cJSON_SetNumberValue(field(stock, "shares"), 101);
+    save_form(draft, (time_t[]){start + 2, start + 1});
+    ++mock_utc;
+    cJSON_SetNumberValue(field(etf, "cost_milli"), 0);
+    save_form(draft, (time_t[]){start + 2, start + 3});
+    ++mock_utc;
+    assert(cJSON_SetValuestring(field(stock, "name"), "银行别名"));
+    save_form(draft, (time_t[]){start + 2, start + 3});
+    ++mock_utc;
+    assert(cJSON_AddItemToArray(draft, cJSON_DetachItemFromArray(draft, 0)));
+    save_form(draft, (time_t[]){start + 3, start + 2});
+    ++mock_utc;
+    cJSON_SetNumberValue(field(etf, "shares"), 300);
+    assert(cJSON_AddNumberToObject(etf, "updated_at", 0)); /* Explicit backup time on an economic edit. */
+    assert(cJSON_AddNumberToObject(stock, "updated_at", 1710000000));
+    save_form(draft, (time_t[]){0, 1710000000});
+    cJSON_Delete(draft);
+}
+
+static void portfolio_backup(void)
+{
+    static const struct { const char *prefix; asset_kind_t kind; int64_t cost; } types[] = {
+        {"sh600", ASSET_STOCK, 9999999990LL}, {"sz159", ASSET_ETF, 0}, {"sh113", ASSET_BOND, -999999990LL},
+    };
+    cJSON *empty = parse_json(empty_portfolio), *expected = parse_json(empty_portfolio);
+    cJSON *rows = field(expected, "items");
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 99999999900LL);
+    cJSON_SetNumberValue(field(expected, "privacy"), 1);
+    for (int i = 0; i < DASH_POS_MAX; ++i) {
+        int type = i % 3;
+        char symbol[10], name[DASH_NAME_LEN];
+        snprintf(symbol, sizeof(symbol), "%s%03d", types[type].prefix, i);
+        assert(snprintf(name, sizeof(name), "用于验证持仓中文证券别名在备份后完整保留%03d", i) == DASH_NAME_LEN - 1);
+        cJSON *row = holding(symbol, name, types[type].kind, DASH_SHARES_MAX - i, types[type].cost);
+        assert(cJSON_AddNumberToObject(row, "updated_at", i == DASH_POS_MAX - 1 ? 0 : 4102444800LL - i));
+        assert(cJSON_AddItemToArray(rows, row));
+    }
+    post_patch(empty, expected, 200, expected);
+    cJSON *backup = parse_json(mock_response), *edited = cJSON_Duplicate(backup, true);
+    cJSON *edited_rows = field(edited, "items");
+    assert(cJSON_SetValuestring(field(cJSON_GetArrayItem(edited_rows, DASH_POS_MAX - 1), "name"), "临时别名"));
+    post_patch(backup, edited, 200, edited);
+    post_patch(edited, backup, 200, expected); /* Both the backup and its CAS base are full. */
+    assert(cJSON_AddItemToArray(edited_rows, holding("sz300750", "宁德时代", ASSET_STOCK, 1, 0)));
+    post_patch(backup, edited, 400, expected);
+    cJSON_Delete(edited);
+    cJSON_Delete(backup);
+    cJSON_Delete(expected);
+    cJSON_Delete(empty);
+}
+
+static void portfolio_validation(void)
+{
+    cJSON *expected = parse_json(empty_portfolio), *rows = field(expected, "items");
+    cJSON *bond = holding("sh113050", "南银转债", ASSET_BOND, 1, -1);
+    assert(cJSON_AddNumberToObject(bond, "updated_at", 1705000000) && cJSON_AddItemToArray(rows, bond));
+    save_items(rows, 200, expected);
+
+    const struct { const char *key, *bad; } invalid[] = {
+        {"shares", "-1"}, {"shares", "0"}, {"shares", "100000001"}, {"shares", "1.5"},
+        {"cost_milli", "-999999991"}, {"cost_milli", "9999999991"}, {"cost_milli", "0.5"}, {"cost_milli", "\"100\""},
+        {"updated_at", "-1"}, {"updated_at", "4102444801"}, {"updated_at", "1.5"}, {"updated_at", "null"},
+        {"symbol", "\"sh12345\""}, {"kind", "4"}, {"name", "\"   \""},
+        {"name", "\"用于验证持仓中文证券别名在备份后完整保留0001\""}, /* 64 UTF-8 bytes */
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        cJSON *bad = cJSON_Duplicate(rows, true);
+        assert(cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(bad, 0), invalid[i].key, parse_json(invalid[i].bad)));
+        save_items(bad, 400, expected);
+        cJSON_Delete(bad);
+    }
+    cJSON *bad = cJSON_Duplicate(rows, true);
+    assert(cJSON_AddItemToArray(bad, holding("sh113050", "重复代码", ASSET_BOND, 20, 1234)));
+    save_items(bad, 400, expected);
+    cJSON_DeleteItemFromArray(bad, 1);
+    assert(cJSON_AddItemToArray(bad, holding("sh000001", "上证指数", ASSET_INDEX, 10, 0)));
+    save_items(bad, 400, expected);
+    cJSON_Delete(bad);
+
+    const char *bad_cash[] = {"-1", "99999999901", "1.5"};
+    for (size_t i = 0; i < sizeof(bad_cash) / sizeof(bad_cash[0]); ++i) {
+        char body[96];
+        snprintf(body, sizeof(body), "{\"base\":{\"cash_cent\":0},\"set\":{\"cash_cent\":%s}}", bad_cash[i]);
+        portfolio_request(body, 400, expected);
+    }
+    assert(mock_portfolio_changes == 1 && !mock_refreshes);
+    cJSON_Delete(expected);
+}
+
+static void portfolio_cas(void)
+{
+    cJSON *expected = parse_json(empty_portfolio);
+    /* Two clients start at zero and save different fields from that original read. */
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 12345);
+    portfolio_request("{\"base\":{\"cash_cent\":0},\"set\":{\"cash_cent\":12345}}", 200, expected);
+    cJSON_SetNumberValue(field(expected, "privacy"), 1);
+    portfolio_request("{\"base\":{\"privacy\":0},\"set\":{\"privacy\":1}}", 200, expected);
+    assert(!mock_portfolio_changes && !mock_refreshes);
+
+    cJSON *row = holding("sz300750", "宁德时代", ASSET_STOCK, 100, 123456);
+    assert(cJSON_AddNumberToObject(row, "updated_at", 0) && cJSON_AddItemToArray(field(expected, "items"), row));
+    save_items(field(expected, "items"), 200, expected);
+    cJSON *base = parse_json(mock_response), *clear = parse_json(empty_portfolio);
+    /* Stage an items removal first. A later stale cash value or invalid privacy rolls it back. */
+    cJSON_SetNumberValue(field(base, "cash_cent"), 0);
+    post_patch(base, clear, 409, expected);
+    cJSON_SetNumberValue(field(base, "cash_cent"), 12345);
+    cJSON_SetNumberValue(field(clear, "privacy"), 2);
+    post_patch(base, clear, 400, expected);
+    portfolio_request("{\"base\":{\"cash_cent\":12345},\"set\":{\"privacy\":0}}", 400, expected);
+    assert(mock_portfolio_changes == 1 && !mock_refreshes);
+
+    cJSON_SetNumberValue(field(row, "shares"), 101);
+    save_items(field(expected, "items"), 200, expected);
+    cJSON_SetNumberValue(field(clear, "privacy"), 0);
+    post_patch(base, clear, 409, expected); /* Same symbol, but base still has 100 shares. */
+    assert(mock_portfolio_changes == 2 && !mock_refreshes);
+    cJSON_Delete(clear);
+    cJSON_Delete(base);
+    cJSON_Delete(expected);
+}
+
+static void concurrent_deposit(void)
+{
+    dash_portfolio_t before;
+    dash_portfolio_get(&before);
+    dash_portfolio_t next = before;
+    next.cash_cent += 100;
+    assert(dash_portfolio_replace(&before, &next) == ESP_OK);
+}
+static void portfolio_storage(void)
+{
+    cJSON *empty = parse_json(empty_portfolio), *expected = parse_json(empty_portfolio);
+    cJSON *row = holding("sz000001", "平安银行", ASSET_STOCK, 100, 123456);
+    assert(cJSON_AddNumberToObject(row, "updated_at", 1705000000) && cJSON_AddItemToArray(field(expected, "items"), row));
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 50000);
+    cJSON_SetNumberValue(field(expected, "privacy"), 1);
+    mock_fail_portfolio_save = true;
+    post_patch(empty, expected, 503, empty);
+    assert(!mock_portfolio_changes && !mock_refreshes);
+    post_patch(empty, expected, 200, expected); /* Retry the identical request after storage recovers. */
+    assert(mock_portfolio_changes == 1 && !mock_refreshes);
+    post_patch(expected, expected, 200, expected);
+    assert(mock_portfolio_changes == 1 && !mock_refreshes);
+
+    /* The other writer wins the store revision between the handler's read and replace. */
+    mock_before_portfolio_save = concurrent_deposit;
+    cJSON_SetNumberValue(field(row, "shares"), 200);
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 50100);
+    save_items(field(expected, "items"), 200, expected);
+    mock_before_portfolio_save = concurrent_deposit;
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 50200);
+    portfolio_request("{\"base\":{\"privacy\":1,\"cash_cent\":50100},\"set\":{\"privacy\":0,\"cash_cent\":1}}", 409, expected);
+    assert(mock_portfolio_changes == 2 && !mock_refreshes);
+    cJSON_Delete(expected);
+    cJSON_Delete(empty);
+}
+
+static void preview_reply(const char *symbol, const char *expected)
+{
+    char body[40];
+    snprintf(body, sizeof(body), "{\"symbol\":\"%s\"}", symbol);
+    request(&mock_sta, "/api/preview", body, token, 200);
+    cJSON *want = parse_json(expected);
+    expect_json(want);
+    cJSON_Delete(want);
+}
+static void portfolio_preview(void)
+{
+    cJSON *rows = cJSON_CreateArray();
+    assert(cJSON_AddItemToArray(rows, holding("sz300750", "我的宁德", ASSET_STOCK, 100, 123456)));
+    assert(cJSON_AddItemToArray(rows, holding("sh113050", "我的转债", ASSET_BOND, 10, 0)));
+    save_form(rows, (time_t[]){mock_utc, mock_utc});
+    preview_reply("sh113050", "{\"name\":\"我的转债\"}");
+    preview_reply("sz300750", "{\"name\":\"我的宁德\"}");
+    request(&mock_sta, "/api/config", "{\"base\":{\"watch\":[]},\"set\":{\"watch\":["
+            "{\"symbol\":\"sz300750\",\"name\":\"自选别名\",\"kind\":0}]}}", token, 200);
+    preview_reply("sz300750", "{\"name\":\"自选别名\"}");
+    cJSON_DeleteItemFromArray(rows, 1);
+    save_form(rows, (time_t[]){mock_utc});
+    preview_reply("sh113050", "{}");
+    cJSON_Delete(rows);
+}
+
+static void portfolio_api(const char *name)
+{
+    connect_lan();
+    request(&mock_sta, portfolio_path, NULL, NULL, 401);
+    request(&mock_sta, portfolio_path, "{\"base\":{\"cash_cent\":0},\"set\":{\"cash_cent\":99}}", NULL, 401);
+    request(&mock_sta, "/api/preview", "{\"symbol\":\"sh113050\"}", NULL, 401);
+    pair_phone(&mock_sta, device().pairing_code);
+    request(&mock_sta, portfolio_path, NULL, token, 200);
+    cJSON *empty = parse_json(empty_portfolio);
+    expect_json(empty);
+    cJSON_Delete(empty);
+
+    if (!strcmp(name, "portfolio-form")) portfolio_form();
+    else if (!strcmp(name, "portfolio-backup")) portfolio_backup();
+    else if (!strcmp(name, "portfolio-validation")) portfolio_validation();
+    else if (!strcmp(name, "portfolio-cas")) portfolio_cas();
+    else if (!strcmp(name, "portfolio-storage")) portfolio_storage();
+    else if (!strcmp(name, "portfolio-preview")) portfolio_preview();
+    else assert(false);
+}
+
+static void portal_memory(void)
+{
+    connect_lan();
+    const char *deposit = "{\"base\":{\"cash_cent\":0},\"set\":{\"cash_cent\":100}}";
+    request(&mock_sta, portfolio_path, deposit, NULL, 401);
+    pair_phone(&mock_sta, device().pairing_code);
+    expect_http_link(&mock_sta, "idle", true);
+    assert(!mock_list_allocations);
+    mock_fail_list_alloc = true;
+    request(&mock_sta, portfolio_path, deposit, token, 503);
+    assert(!mock_list_allocations);
+    cJSON *expected = parse_json(empty_portfolio);
+    request(&mock_sta, portfolio_path, NULL, token, 200);
+    expect_json(expected);
+    cJSON_SetNumberValue(field(expected, "cash_cent"), 100);
+    portfolio_request(deposit, 200, expected);
+    request(&mock_sta, "/api/config", NULL, token, 200);
+    request(&mock_sta, "/api/config", "{\"base\":{\"refresh\":5},\"set\":{\"refresh\":1}}", token, 200);
+    preview_reply("sh600100", "{}");
+    assert(mock_list_allocations == 1 && mock_list_bytes <= 36 * 1024);
+    printf("portal list workspace %zu bytes\n", mock_list_bytes);
+    cJSON_Delete(expected);
 }
 
 static void scan_list(void)
@@ -527,6 +886,9 @@ int main(int argc, char **argv)
     else if (!strcmp(name, "scan-list")) scan_list();
     else if (!strcmp(name, "search-api")) search_api();
     else if (!strcmp(name, "refresh-api")) refresh_api();
+    else if (!strcmp(name, "portal-memory")) portal_memory();
+    else if (!strcmp(name, "http-loopback")) http_loopback();
+    else if (!strncmp(name, "portfolio-", 10)) portfolio_api(name);
     else if (!strcmp(name, "candidate-retry")) candidate_retry();
     else if (!strcmp(name, "candidate-retry-limits")) candidate_retry_limits();
     else if (!strcmp(name, "candidate-retry-deadline")) candidate_retry_deadline();

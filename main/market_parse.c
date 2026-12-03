@@ -47,6 +47,36 @@ static time_t date_start(const char *s, bool dashed)
     return (time_t)days * 86400 - CHINA_OFFSET;
 }
 
+time_t market_minute_day(time_t utc)
+{
+    if (utc < CLOCK_FLOOR) return 0;
+    /* Before the first regular minute, the latest history still belongs to the previous session. */
+    time_t local_midnight = (utc + CHINA_OFFSET - (9 * 60 + 30) * 60) / 86400 * 86400;
+    for (int back = 0; back < 32; ++back, local_midnight -= 86400) {
+        struct tm t;
+        if (!gmtime_r(&local_midnight, &t)) return 0;
+        int trading = calendar_day(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+        if (trading != 0) return trading > 0 ? local_midnight - CHINA_OFFSET : 0;
+    }
+    return 0;
+}
+
+bool market_chart_spark(const chart_t *chart, time_t day, dash_watch_spark_t *out)
+{
+    if (!out) return false;
+    out->count = 0;
+    if (!chart || chart->period != PERIOD_MINUTE || chart->count < 2 || chart->count > DASH_POINTS_MAX ||
+        !day || date_start(chart->date, true) != day) return false;
+    size_t n = chart->count < DASH_SPARK_POINTS ? chart->count : DASH_SPARK_POINTS;
+    for (size_t i = 0; i < n; ++i) {
+        const chart_point_t *row = &chart->points[i * (chart->count - 1) / (n - 1)];
+        time_t stamp = day + digits(row->stamp, 2) * 3600 + digits(row->stamp + 2, 2) * 60;
+        out->points[i] = (dash_spark_point_t){stamp, row->close};
+    }
+    out->count = (uint8_t)n;
+    return true;
+}
+
 static bool has_after_hours(const security_t *s, int ymd)
 {
     if (!s) return false;

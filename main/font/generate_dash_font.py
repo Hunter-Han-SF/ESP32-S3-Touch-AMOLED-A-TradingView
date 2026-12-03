@@ -39,14 +39,14 @@ def array_values(out, name, ctype, values, width):
     out.write("};\n\n")
 
 
-def write_table(out, name, chars, face, missing_mask):
+def write_table(out, name, chars, face, missing_mask, stroke_width=0):
     """Write a native, uncompressed LVGL font table with 20-bit bitmap offsets."""
     ordered = sorted(chars)
     data = bytearray()
     descriptors = ["{0}"]  # LVGL reserves glyph ID zero for a missing glyph.
     ascent = descent = 0
     for char in ordered:
-        mask, (x, y) = face.getmask2(char, mode="L", anchor="ls")
+        mask, (x, y) = face.getmask2(char, mode="L", anchor="ls", stroke_width=stroke_width)
         pixels = bytes(mask)
         if (mask.size, pixels) == missing_mask:
             raise ValueError(f"Upstream font lacks {char!r} U+{ord(char):04X}")
@@ -171,6 +171,16 @@ def main():
                       "    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n"
                       f"    .line_height = {line_height}, .base_line = {descent},\n"
                       "    .dsc = &caption_data, .fallback = &dash_font,\n};\n")
+            # Only the two watchlist heading glyphs need the heavier 26 px cut.
+            title = ImageFont.truetype(str(args.otf), 26, layout_engine=ImageFont.Layout.BASIC)
+            missing = title.getmask("\U0010ffff", "L", stroke_width=1)
+            ascent, descent = write_table(out, "watch_title", "自选", title,
+                                          (missing.size, bytes(missing)), stroke_width=1)
+            out.write("const lv_font_t dash_watch_title_font = {\n"
+                      "    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,\n"
+                      "    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n"
+                      f"    .line_height = {ascent + descent}, .base_line = {descent},\n"
+                      "    .dsc = &watch_title_data,\n};\n")
         if not output.exists() or not filecmp.cmp(temp, output, shallow=False):
             temp.replace(output)
     finally:

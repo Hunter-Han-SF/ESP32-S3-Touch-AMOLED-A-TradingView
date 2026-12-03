@@ -162,7 +162,7 @@ static void sample_keys(void *arg)
 static void board_poll(void *arg)
 {
     (void)arg;
-    static dash_config_t config;
+    orientation_mode_t mode = MODE_FIXED;
     uint32_t next_imu = millis(), next_pwr = next_imu, next_status = next_imu, next_config = next_imu;
     for (;;) {
         uint32_t now = millis();
@@ -173,11 +173,11 @@ static void board_poll(void *arg)
         }
         if (imu && (int32_t)(now - next_config) >= 0) {
             next_config = now + 250;
-            dash_config_get(&config);
+            mode = dash_orientation_mode();
         }
         if (imu && (int32_t)(now - next_imu) >= 0) {
             next_imu = now + 40;
-            poll_orientation(config.mode, now);
+            poll_orientation(mode, now);
         }
         if ((int32_t)(now - next_status) >= 0) {
             next_status = now + 2000;

@@ -4,8 +4,15 @@
 :root{color-scheme:dark;font-family:system-ui,'Microsoft YaHei',sans-serif;color:#f2f2f4;background:#101014;--line:#38383f;--dim:#b8b8bf;--accent:#f0b90b}*{box-sizing:border-box}body{margin:0}main{max-width:44rem;margin:auto;padding:1.4rem 1rem 3rem}h1{margin:.2rem 0;font-size:1.85rem}h2{font-size:1.2rem;margin:0 0 .8rem}h3{font-size:1rem;margin:.8rem 0 .2rem}section{background:#1b1b21;padding:1rem;margin:1rem 0;border:1px solid var(--line);border-radius:.8rem}p{color:var(--dim);line-height:1.55}label{display:block;margin:.65rem 0;color:#ddd}input,select,button{font:inherit;min-height:2.75rem;padding:.48rem .7rem;border-radius:.45rem;border:1px solid #55555e;background:#24242d;color:inherit}input,select{width:100%;margin:.32rem 0 0}button{cursor:pointer}button.primary{background:var(--accent);color:#171301;border:0;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.row>label{flex:1;min-width:7rem}.row button{margin:.2rem 0}.muted,small{color:var(--dim)}[hidden]{display:none!important}.item{border-top:1px solid var(--line);padding:.65rem 0}.item strong{overflow-wrap:anywhere}.item .row{margin-top:.3rem}.chip{font-size:.9rem;min-height:2.5rem}.feedback{color:#ffd75b;min-height:1.45rem}#connection{font-size:.92rem}nav{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:1rem}nav a{color:var(--accent);padding:.5rem 0;margin-right:.5rem}input[type=checkbox]{width:1.2rem;min-height:1.2rem;vertical-align:middle;margin-right:.3rem}.actions{margin-top:1rem}.price{font-variant-numeric:tabular-nums}
 textarea{display:block;width:100%;margin-top:.4rem;padding:.6rem;background:#24242d;color:inherit;font:inherit;border:1px solid #55555e;border-radius:.45rem}summary{cursor:pointer;font-weight:650;padding:.5rem 0}header{border-left:.25rem solid var(--accent);padding-left:.85rem}fieldset{border:none;padding:0;margin:0}fieldset legend{margin-top:.8rem;font-weight:650}
 a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.choices button,.scanHead{display:flex;align-items:center;gap:.6rem}.searchRow input{min-width:0;flex:1;margin:0}.scanHead{justify-content:space-between}.scanHead h3{margin:0}.choices{display:grid;gap:.35rem}.choices button{width:100%;min-height:3rem;text-align:left;justify-content:space-between}.choices span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.choices small{flex-shrink:0}.choices button[aria-pressed=true]{border-color:var(--accent)}.choices button[aria-pressed=true] small{color:var(--accent)}.hint{font-size:.9rem;margin:.35rem 0 .65rem}.hint:empty,.feedback:empty,.price:empty{display:none}#handoffTools{margin-top:.75rem}#handoffTools p{margin:.45rem 0}.choiceForm{margin:.65rem 0 1rem}
+.guide dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.5rem .85rem;line-height:1.5}.guide dt{font-weight:650}.guide dd{margin:0}.guide summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 <main><header><h1>A 股看板</h1><p id="connection">手机管理</p></header>
+<section class="guide"><details><summary>设备按键与屏幕标识</summary>
+<p>面对屏幕，按键在上时，从左到右依次为 BOOT、PWR、KEY。</p>
+<dl><dt>BOOT</dt><dd>短按返回上一级。详情页回到来源页，主页面回大盘。长按刷新行情。</dd>
+<dt>PWR</dt><dd>短按息屏，再按唤醒。</dd>
+<dt>KEY</dt><dd>短按在主页面翻页，在详情页切换图表周期，在子菜单返回上一级。长按回大盘。</dd></dl>
+<p class="hint">持仓页的「估」表示今日盈亏为估算值，「****」表示已隐藏金额或数量。详情图上的蓝色虚线表示持仓成本。</p></details></section>
 <section id="pairPanel"><h2>连接看板</h2><form id="pairForm"><label>设备屏上的四位配对码<input id="pairCode" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" required autocomplete="off" aria-describedby="pairHelp"></label><p id="pairHelp" class="hint">设备每次开机生成，本次开机有效。</p><button class="primary">配对</button><p class="feedback" id="pairMsg" role="status"></p></form></section>
 <div id="management" hidden><button id="retryLink" hidden>重新读取设备状态</button><div id="dashboard" hidden><nav><a href="#watch">自选证券</a><a href="#portfolio">持仓管理</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
 <section id="watch"><h2>自选证券 <small id="count"></small></h2>
@@ -33,12 +40,12 @@ a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.ch
 <label>名称或别名<input id="pfAlias" maxlength="63" required></label>
 <div class="row"><label><span id="pfQtyLabel">持仓数量（股）</span><input id="pfShares" type="number" min="1" max="100000000" step="1" required></label><label>综合成本单价（元，支持 0 或负数）<input id="pfCost" type="number" min="-99999.999" max="999999.999" step="0.0001" required></label></div>
 <div class="row"><button type="button" class="chip" id="pfAdd100">+100</button><button type="button" class="chip" id="pfAdd500">+500</button><button type="button" class="chip" id="pfAdd1000">+1000</button><button type="button" id="pfLookup">查看当前价</button></div>
-<label><input id="pfAlsoWatch" type="checkbox">同时加入自选列表（未满 20 只时）</label>
+<label><input id="pfAlsoWatch" type="checkbox">立即同步时也加入自选</label>
 <p id="pfPreview" class="price" role="status"></p>
 <div class="row"><button class="primary" id="applyPf">加入并同步</button><button id="draftPf">加入草稿</button><button type="button" id="cancelPfEdit" hidden>取消编辑</button></div></form>
-<details><summary>加减仓摊薄成本计算器（前端辅助）</summary><div class="row"><label>方向<select id="pfCalcSide"><option value="buy">买入加仓</option><option value="sell">卖出减仓</option></select></label><label>变动数量<input id="pfCalcQty" type="number" min="1" step="1"></label><label>成交均价（元）<input id="pfCalcPx" type="number" min="0.0001" step="0.0001"></label></div><button type="button" id="pfCalcApply">重算数量与摊薄成本</button></details>
-<details><summary>导出 / 导入持仓备份（JSON）</summary><textarea id="pfBackupText" rows="3" maxlength="10000" placeholder="点「导出到文本框」复制备份，或粘贴备份 JSON 后点「导入草稿」"></textarea><div class="row"><button type="button" id="pfExport">导出到文本框</button><button type="button" id="pfImport">导入到草稿</button></div></details>
-<div class="actions row"><button id="savePf">同步持仓与顺序</button><button id="reloadPf">重新读取持仓</button></div>
+<details><summary>加减仓成本计算器</summary><div class="row"><label>方向<select id="pfCalcSide"><option value="buy">买入加仓</option><option value="sell">卖出减仓</option></select></label><label>变动数量<input id="pfCalcQty" type="number" min="1" step="1"></label><label>成交均价（元）<input id="pfCalcPx" type="number" min="0.0001" step="0.0001"></label></div><button type="button" id="pfCalcApply">重算数量与摊薄成本</button></details>
+<details><summary>持仓备份与恢复（JSON）</summary><textarea id="pfBackupText" aria-label="持仓备份 JSON" rows="3" placeholder="点「导出到文本框」复制备份，或粘贴备份 JSON 后点「导入草稿」"></textarea><div class="row"><button type="button" id="pfExport">导出到文本框</button><button type="button" id="pfImport">导入到草稿</button></div></details>
+<div class="actions row"><button id="savePf">同步持仓与账户设置</button><button id="reloadPf">重新读取持仓</button></div>
 </fieldset><p class="feedback" id="pfMsg" role="status"></p></section>
 <section id="settings"><h2>设备设置</h2><form id="configForm"><div id="fields"></div><div class="actions row"><button class="primary">保存设置</button><button type="button" id="reloadSettings">重新读取设置</button></div><p class="feedback" id="configMsg" role="status"></p></form></section>
 <section><details><summary>导入年度休市日历</summary><form id="calendarForm"><label>年份<input id="year" type="number" min="2027" max="2099" step="1" placeholder="2027" required></label><label>交易所公告中的全年休市日期<textarea id="dates" rows="4" maxlength="4700" required placeholder="每行一个 YYYY-MM-DD，也可用逗号分隔"></textarea></label><p>导入后会替换该年份的日历。周六、周日自动休市，其余未列出的工作日按交易日处理。</p><button class="primary">导入完整年度日历</button><p id="calendarMsg" class="feedback" role="status"></p></form></details></section>
@@ -55,6 +62,9 @@ a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.ch
 const $ = id => document.getElementById(id);
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 const bytes = text => new TextEncoder().encode(text).length;
+const WATCH_MAX = 30, POSITION_MAX = 30, NAME_BYTES_MAX = 63;
+// Allow Unicode escapes for the entire name plus the numeric fields and indentation.
+$('pfBackupText').maxLength = 512 + POSITION_MAX * (6 * NAME_BYTES_MAX + 224);
 const kinds = ['股票', '指数', 'ETF', '转债'];
 const fieldSpecs = [
   ['mode', '方向模式', ['固定方向', '随摆放旋转', '换边选页']],
@@ -70,7 +80,7 @@ const fieldSpecs = [
   ['dim', '低亮时钟', ['关闭','开启']]
 ];
 let token = '', base = {}, watch = [], editing = -1, generation = 0, searchVersion = 0;
-let basePf = {items:[], cash_cent:0, privacy:0}, pfItems = [], pfEditing = -1, pfGen = 0, pfSearchVer = 0, pfLastPx = 0, pfPendingIntraday = 0;
+let basePf = {items:[], cash_cent:0, privacy:0}, pfItems = [], pfEditing = -1, pfGen = 0, pfSearchVer = 0, pfLastPx = 0;
 let route = '', linkVersion = 0, readingLink = false, linkTimer = 0, linkController = null, fromHandoff = false;
 let scanState = 'idle', scanNames = [], scanSending = false, scanRejected = false;
 let lanHost = '', lastSta = '', submittingWifi = false, deviceTesting = false, transfer = null;
@@ -149,25 +159,26 @@ function applyWatch(cfg) {
   watch = cfg.watch.map(row => ({...row}));
   resetEditor();
   drawWatch();
-  refreshWatchPicker();
 }
+const pfIndex = (symbol, kind) => kind === 1 || /^(sh000|sz399)/.test(symbol);
 const pfUnit = kind => kind === 2 ? '份' : kind === 3 ? '张' : '股';
 const pfDec = kind => kind === 2 || kind === 3 ? 3 : 2;
 function refreshWatchPicker() {
   const sel = $('pfFromWatch'); sel.replaceChildren();
-  const eligible = watch.filter(r => r.kind !== 1);
+  const eligible = watch.filter(r => !pfIndex(r.symbol, r.kind));
   if (!eligible.length) { sel.add(new Option('自选中暂无可持仓证券', '')); return; }
   eligible.forEach(r => sel.add(new Option(`${r.name} (${r.symbol.toUpperCase()})`, r.symbol)));
 }
+function applyPortfolioMeta(data) {
+  basePf.cash_cent = data.cash_cent;
+  basePf.privacy = data.privacy;
+  $('pfCash').value = (data.cash_cent / 100).toFixed(data.cash_cent % 100 ? 2 : 0);
+  $('pfPrivacy').checked = !!data.privacy;
+}
 function applyPortfolio(data) {
-  basePf = {
-    items: (data.items || []).map(r => ({...r})),
-    cash_cent: Number.isInteger(data.cash_cent) ? data.cash_cent : 0,
-    privacy: data.privacy ? 1 : 0
-  };
+  basePf.items = data.items.map(r => ({...r}));
   pfItems = basePf.items.map(r => ({...r}));
-  $('pfCash').value = (basePf.cash_cent / 100).toFixed(basePf.cash_cent % 100 ? 2 : 0);
-  $('pfPrivacy').checked = !!basePf.privacy;
+  applyPortfolioMeta(data);
   resetPfEditor();
   drawPortfolio();
 }
@@ -180,8 +191,8 @@ function updatePfUnitAndPreview() {
   const kind = Number($('pfKind').value || 0);
   say('pfQtyLabel', `持仓数量（${pfUnit(kind)}）`);
   const shares = Number($('pfShares').value), cost = Number($('pfCost').value);
-  if (!Number.isInteger(shares) || shares < 1 || !Number.isFinite(cost)) {
-    if (!pfLastPx) say('pfPreview', '');
+  if (!Number.isInteger(shares) || shares < 1 || $('pfCost').value === '' || !Number.isFinite(cost)) {
+    say('pfPreview', pfLastPx ? `当前价 ${pfLastPx.toFixed(pfDec(kind))}` : '');
     return;
   }
   const costAmt = shares * cost;
@@ -194,16 +205,16 @@ function updatePfUnitAndPreview() {
   say('pfPreview', text);
 }
 function fillPfForm(row) {
-  pfGen++; pfLastPx = 0; pfPendingIntraday = row.updated_at || 0;
+  pfGen++; pfLastPx = 0;
   $('pfMarket').value = row.symbol.slice(0, 2); $('pfCode').value = row.symbol.slice(2);
-  $('pfKind').value = String(row.kind === 1 ? 0 : row.kind);
+  $('pfKind').value = String(row.kind);
   $('pfAlias').value = row.name;
-  if (row.shares) $('pfShares').value = String(row.shares);
-  if (row.cost_milli !== undefined) $('pfCost').value = (row.cost_milli / 10000).toFixed(pfDec(row.kind));
+  $('pfShares').value = row.shares === undefined ? '' : String(row.shares);
+  $('pfCost').value = row.cost_milli === undefined ? '' : (row.cost_milli / 10000).toFixed(4);
   updatePfUnitAndPreview();
 }
 function resetPfEditor() {
-  pfGen++; pfLastPx = 0; pfPendingIntraday = 0; clearPfSearch(true); pfEditing = -1;
+  pfGen++; pfLastPx = 0; clearPfSearch(true); pfEditing = -1;
   $('pfForm').reset(); $('pfKind').value = '0'; $('pfAlsoWatch').checked = false;
   say('pfTitle', '添加持仓'); say('applyPf', '加入并同步'); say('draftPf', '加入草稿'); say('pfPreview', '');
   $('cancelPfEdit').hidden = true; updatePfUnitAndPreview();
@@ -216,14 +227,14 @@ function editPf(i) {
 }
 function drawPortfolio() {
   const root = $('pfList'); root.replaceChildren();
-  say('pfCount', `${pfItems.length} / 20`);
+  say('pfCount', `${pfItems.length} / ${POSITION_MAX}`);
   if (!pfItems.length) root.textContent = '尚无持仓，可从自选填入、搜索证券或手工填写。';
   pfItems.forEach((row, i) => {
     const card = document.createElement('div'); card.className = 'item';
     const title = document.createElement('strong'); title.textContent = row.name;
     const detail = document.createElement('small');
-    const costStr = (row.cost_milli / 10000).toFixed(pfDec(row.kind));
-    detail.textContent = `　${row.symbol.toUpperCase()} · ${kinds[row.kind]} · ${row.shares}${pfUnit(row.kind)} · 成本 ${costStr}${row.updated_at ? ' · 改仓' : ''}`;
+    const costStr = (row.cost_milli / 10000).toFixed(4);
+    detail.textContent = `　${row.symbol.toUpperCase()} · ${kinds[row.kind]} · ${row.shares}${pfUnit(row.kind)} · 成本 ${costStr}`;
     const bar = document.createElement('div'); bar.className = 'row';
     function action(label, run, disabled) {
       const b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
@@ -311,8 +322,9 @@ $('searchForm').addEventListener('submit', async e => {
   } finally { if (version === searchVersion) $('searchGo').disabled = false; }
 });
 function drawWatch() {
+  refreshWatchPicker();
   const root = $('list'); root.replaceChildren();
-  say('count', `${watch.length} / 20`);
+  say('count', `${watch.length} / ${WATCH_MAX}`);
   if (!watch.length) root.textContent = '尚无自选，可搜索证券或手工填写。';
   watch.forEach((row, i) => {
     const card = document.createElement('div'); card.className = 'item';
@@ -368,10 +380,10 @@ task('lookup', 'click', 'preview', async () => {
 });
 task('securityForm', 'submit', 'watchMsg', async e => {
   const symbol = currentSymbol(), name = $('alias').value.trim(), kind = $('kind').selectedIndex;
-  if (!name || bytes(name) > 63) throw new Error('名称须为 1–63 个 UTF-8 字节。');
+  if (!name || bytes(name) > NAME_BYTES_MAX) throw new Error(`名称须为 1–${NAME_BYTES_MAX} 个 UTF-8 字节。`);
   const existing = watch.findIndex((row, i) => row.symbol === symbol && i !== editing);
   if (existing >= 0) { edit(existing); throw new Error('该代码已在名单中，已打开已有记录。'); }
-  if (editing < 0 && watch.length >= 20) throw new Error('自选上限为 20 只。');
+  if (editing < 0 && watch.length >= WATCH_MAX) throw new Error(`自选上限为 ${WATCH_MAX} 只。`);
   const row = {symbol, kind, name};
   if (editing < 0) watch.push(row); else watch[editing] = row;
   resetEditor(); drawWatch();
@@ -412,7 +424,7 @@ $('pfSearchForm').addEventListener('submit', async e => {
       if (!row || !/^(sh|sz)[0-9]{6}$/.test(row.symbol) || typeof row.name !== 'string' || !row.name.trim() ||
           !Number.isInteger(row.kind) || !kinds[row.kind] || found.has(row.symbol)) continue;
       found.add(row.symbol);
-      const isIdx = row.kind === 1;
+      const isIdx = pfIndex(row.symbol, row.kind);
       const existing = pfItems.some(item => item.symbol === row.symbol);
       const note = `${row.symbol.toUpperCase()} · ${kinds[row.kind]}${isIdx ? ' · 不可持仓' : existing ? ' · 已在持仓' : ''}`;
       $('pfCandidates').append(choice(row.name, note, () => {
@@ -428,12 +440,16 @@ $('pfSearchForm').addEventListener('submit', async e => {
 });
 $('pfPickWatch').onclick = () => {
   const sym = $('pfFromWatch').value;
-  const row = watch.find(r => r.symbol === sym && r.kind !== 1);
+  const row = watch.find(r => r.symbol === sym && !pfIndex(r.symbol, r.kind));
   if (!row) { say('pfMsg', '自选中没有可填入的股票、ETF 或转债。'); return; }
   fillPfForm(row); say('pfMsg', `已从自选填入 ${row.name}。`);
 };
-$('pfKind').addEventListener('change', updatePfUnitAndPreview);
-$('pfForm').addEventListener('input', () => { pfGen++; updatePfUnitAndPreview(); });
+$('pfForm').addEventListener('input', e => {
+  if (e.target === $('pfCode') || e.target === $('pfMarket') || e.target === $('pfKind')) {
+    pfGen++; pfLastPx = 0;
+  }
+  updatePfUnitAndPreview();
+});
 for (const [id, step] of [['pfAdd100', 100], ['pfAdd500', 500], ['pfAdd1000', 1000]]) {
   $(id).onclick = () => { $('pfShares').value = String((Number($('pfShares').value) || 0) + step); updatePfUnitAndPreview(); };
 }
@@ -453,19 +469,23 @@ task('pfLookup', 'click', 'pfPreview', async () => {
   pfLastPx = q.price > 0 ? Number(q.price) : 0;
   if (pfLastPx > 0 && $('pfCost').value === '') $('pfCost').value = pfLastPx.toFixed(pfDec(Number($('pfKind').value || 0)));
   updatePfUnitAndPreview();
-  if (!$('pfPreview').textContent) say('pfPreview', pfLastPx ? `${sym.toUpperCase()} ${name} · 当前价 ${pfLastPx}` : '暂无报价，仍可录入成本。');
+  if (!pfLastPx) say('pfPreview', [$('pfPreview').textContent, '暂无报价，仍可录入成本。'].filter(Boolean).join(' · '));
 });
 $('pfCalcApply').onclick = () => {
-  const curQty = Number($('pfShares').value) || 0, curCost = Number($('pfCost').value);
-  const dQty = Number($('pfCalcQty').value), dPx = Number($('pfCalcPx').value), side = $('pfCalcSide').value;
+  const curQty = Number($('pfShares').value), curCost = Number($('pfCost').value);
+  const dQty = Number($('pfCalcQty').value), dPx = Number($('pfCalcPx').value), buying = $('pfCalcSide').value === 'buy';
+  if (!Number.isInteger(curQty) || curQty < 0 || (curQty > 0 && $('pfCost').value === '') || !Number.isFinite(curCost)) {
+    say('pfMsg', '请先填写原持仓数量与成本。'); return;
+  }
   if (!Number.isInteger(dQty) || dQty < 1 || !Number.isFinite(dPx) || dPx <= 0) { say('pfMsg', '请输入有效的变动数量与成交均价。'); return; }
-  const baseCost = Number.isFinite(curCost) ? curCost : dPx;
-  const nextQty = side === 'buy' ? curQty + dQty : curQty - dQty;
+  const change = buying ? dQty : -dQty, nextQty = curQty + change;
   if (nextQty < 1) { say('pfMsg', '卖出后数量须大于 0（清仓请直接点删除）。'); return; }
-  const total = side === 'buy' ? (curQty * baseCost + dQty * dPx) : (curQty * baseCost - dQty * dPx);
+  const cost = (curQty * curCost + change * dPx) / nextQty;
+  if (nextQty > 100000000 || !Number.isFinite(cost) || cost < -99999.999 || cost > 999999.999) {
+    say('pfMsg', '重算后的数量或成本超出录入范围。'); return;
+  }
   $('pfShares').value = String(nextQty);
-  $('pfCost').value = (total / nextQty).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-  pfPendingIntraday = Math.floor(Date.now() / 1000);
+  $('pfCost').value = String(Number(cost.toFixed(4)));
   updatePfUnitAndPreview();
   say('pfMsg', '已按本次成交重算数量与摊薄成本，请点击保存同步。');
 };
@@ -475,81 +495,104 @@ $('pfExport').onclick = () => {
 };
 $('pfImport').onclick = () => {
   try {
-    const parsed = JSON.parse($('pfBackupText').value || '{}');
-    if (!Array.isArray(parsed.items) || parsed.items.length > 20) throw new Error('格式无效或超过 20 只上限');
+    const backup = $('pfBackupText');
+    if (backup.value.length > backup.maxLength) throw new Error('备份文本过长');
+    const parsed = JSON.parse(backup.value);
+    if (!Array.isArray(parsed?.items)) throw new Error('缺少持仓清单');
+    if (parsed.items.length > POSITION_MAX) throw new Error(`持仓上限为 ${POSITION_MAX} 只`);
+    if (parsed.cash_cent !== undefined && (!Number.isInteger(parsed.cash_cent) || parsed.cash_cent < 0 || parsed.cash_cent > 99999999900))
+      throw new Error('账户可用资金超出范围');
+    if (parsed.privacy !== undefined && ![0, 1].includes(parsed.privacy)) throw new Error('隐私设置无效');
     const seen = new Set(), next = [];
     for (const r of parsed.items) {
-      if (!r || !/^(sh|sz)[0-9]{6}$/.test(r.symbol) || seen.has(r.symbol) || ![0, 2, 3].includes(r.kind) ||
-          typeof r.name !== 'string' || !r.name.trim() || bytes(r.name.trim()) > 63 ||
+      if (!r || !/^(sh|sz)[0-9]{6}$/.test(r.symbol) || seen.has(r.symbol) || ![0, 2, 3].includes(r.kind) || pfIndex(r.symbol, r.kind) ||
+          typeof r.name !== 'string' || !r.name.trim() || bytes(r.name) > NAME_BYTES_MAX ||
           !Number.isInteger(r.shares) || r.shares < 1 || r.shares > 100000000 ||
-          !Number.isInteger(r.cost_milli) || r.cost_milli < -999999990 || r.cost_milli > 9999999990)
+          !Number.isInteger(r.cost_milli) || r.cost_milli < -999999990 || r.cost_milli > 9999999990 ||
+          (r.updated_at !== undefined && (!Number.isInteger(r.updated_at) || r.updated_at < 0 || r.updated_at > 4102444800)))
         throw new Error('包含无效持仓条目或指数');
       seen.add(r.symbol);
-      next.push({symbol:r.symbol, name:r.name.trim(), kind:r.kind, shares:r.shares, cost_milli:r.cost_milli, updated_at:Number.isInteger(r.updated_at) && r.updated_at >= 0 ? r.updated_at : 0});
+      next.push({symbol:r.symbol, name:r.name, kind:r.kind, shares:r.shares, cost_milli:r.cost_milli, updated_at:r.updated_at});
     }
     pfItems = next;
-    if (Number.isInteger(parsed.cash_cent) && parsed.cash_cent >= 0) $('pfCash').value = (parsed.cash_cent / 100).toFixed(parsed.cash_cent % 100 ? 2 : 0);
-    if (parsed.privacy === 0 || parsed.privacy === 1) $('pfPrivacy').checked = !!parsed.privacy;
+    if (parsed.cash_cent !== undefined) $('pfCash').value = (parsed.cash_cent / 100).toFixed(2);
+    if (parsed.privacy !== undefined) $('pfPrivacy').checked = !!parsed.privacy;
     resetPfEditor(); drawPortfolio();
-    say('pfMsg', `已导入 ${pfItems.length} 只持仓到草稿，请点「同步持仓与顺序」写入设备。`);
+    say('pfMsg', `已导入 ${pfItems.length} 只持仓到草稿，请点「同步持仓与账户设置」写入设备。`);
   } catch (err) { say('pfMsg', `导入失败：${err.message}`); }
 };
+function portfolioMetaPatch() {
+  const cash = Number($('pfCash').value);
+  if (!Number.isFinite(cash) || cash < 0 || cash > 999999999) throw new Error('可用资金范围 0–999999999 元。');
+  const values = {cash_cent:Math.round(cash * 100), privacy:$('pfPrivacy').checked ? 1 : 0};
+  const patch = {base:{}, set:{}};
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== basePf[key]) { patch.base[key] = basePf[key]; patch.set[key] = value; }
+  }
+  return patch;
+}
 async function syncPortfolioItems() {
   if (pfEditing >= 0) throw new Error('请先更新或取消当前持仓编辑。');
-  const sent = pfItems.map(r => ({...r}));
+  const patch = portfolioMetaPatch();
+  patch.base.items = basePf.items;
+  patch.set.items = pfItems;
   $('pfControls').disabled = true; say('pfMsg', '正在同步持仓…');
   try {
-    await api('portfolio', {base:{items:basePf.items}, set:{items:sent}});
-    const fresh = await api('portfolio');
-    applyPortfolio(fresh);
-    say('pfMsg', `已同步 ${fresh.items.length} 只持仓。`);
-  } catch (err) { throw new Error(`持仓仍在草稿中。${errorText(err)}`); }
+    const saved = await api('portfolio', patch);
+    applyPortfolio(saved);
+    say('pfMsg', `已同步 ${saved.items.length} 只持仓。`);
+  } catch (err) { throw new Error(`已保留当前草稿。${errorText(err)}`); }
   finally { $('pfControls').disabled = false; }
 }
 task('pfForm', 'submit', 'pfMsg', async e => {
   if (!/^[0-9]{6}$/.test($('pfCode').value)) throw new Error('请输入六位数字代码。');
   const symbol = $('pfMarket').value + $('pfCode').value;
   const kind = Number($('pfKind').value || 0);
+  if (pfIndex(symbol, kind)) throw new Error('指数不可直接作为持仓，请选择对应 ETF。');
   if (![0, 2, 3].includes(kind)) throw new Error('持仓品种仅支持股票、ETF 或转债。');
   const name = $('pfAlias').value.trim();
-  if (!name || bytes(name) > 63) throw new Error('名称须为 1–63 个 UTF-8 字节。');
+  if (!name || bytes(name) > NAME_BYTES_MAX) throw new Error(`名称须为 1–${NAME_BYTES_MAX} 个 UTF-8 字节。`);
   const shares = Number($('pfShares').value), cost = Number($('pfCost').value);
   if (!Number.isInteger(shares) || shares < 1 || shares > 100000000) throw new Error('持仓数量须为 1–100000000 的整数。');
   const cost_milli = Math.round(cost * 10000);
-  if (!Number.isFinite(cost) || cost_milli < -999999990 || cost_milli > 9999999990) throw new Error('成本单价超出范围（支持 0 及负数）。');
+  if ($('pfCost').value === '' || !Number.isFinite(cost) || cost_milli < -999999990 || cost_milli > 9999999990) throw new Error('请填写有效成本单价（支持 0 及负数）。');
   const existing = pfItems.findIndex((row, i) => row.symbol === symbol && i !== pfEditing);
   if (existing >= 0) { editPf(existing); throw new Error('该代码已在持仓中，已打开已有记录。'); }
-  if (pfEditing < 0 && pfItems.length >= 20) throw new Error('持仓上限为 20 只。');
+  if (pfEditing < 0 && pfItems.length >= POSITION_MAX) throw new Error(`持仓上限为 ${POSITION_MAX} 只。`);
   const alsoWatch = $('pfAlsoWatch').checked;
-  const row = {symbol, name, kind, shares, cost_milli, updated_at:pfPendingIntraday || 0};
+  const row = {symbol, name, kind, shares, cost_milli};
+  const old = pfItems[pfEditing];
+  if (old && old.symbol === symbol && old.kind === kind && old.shares === shares && old.cost_milli === cost_milli)
+    row.updated_at = old.updated_at;
   if (pfEditing < 0) pfItems.push(row); else pfItems[pfEditing] = row;
   resetPfEditor(); drawPortfolio();
   if (e.submitter === $('draftPf')) { say('pfMsg', '持仓已更改，等待同步。'); return; }
   await syncPortfolioItems();
-  if (alsoWatch && watch.length < 20 && !watch.some(w => w.symbol === symbol)) {
-    watch.push({symbol, kind, name}); drawWatch(); refreshWatchPicker();
-    await syncWatch();
+  if (!alsoWatch) return;
+  if (watch.some(w => w.symbol === symbol)) {
+    if (base.watch.some(w => w.symbol === symbol)) return;
+  } else {
+    if (watch.length >= WATCH_MAX) { say('pfMsg', `持仓已同步。自选已满 ${WATCH_MAX} 只，无法加入。`); return; }
+    watch.push({symbol, kind, name}); drawWatch();
   }
+  try { await syncWatch(); }
+  catch (err) { say('pfMsg', `持仓已同步，自选仍在草稿中。${errorText(err)}`); }
 });
 task('savePf', 'click', 'pfMsg', syncPortfolioItems);
 task('reloadPf', 'click', 'pfMsg', async () => {
-  if ((pfEditing >= 0 || JSON.stringify(basePf.items) !== JSON.stringify(pfItems)) && !confirm('放弃当前持仓草稿并重新读取？')) return;
+  const metaChanged = Math.round(Number($('pfCash').value) * 100) !== basePf.cash_cent || Number($('pfPrivacy').checked) !== basePf.privacy;
+  if ((pfEditing >= 0 || metaChanged || JSON.stringify(basePf.items) !== JSON.stringify(pfItems)) && !confirm('放弃当前持仓草稿并重新读取？')) return;
   $('pfControls').disabled = true;
   try { applyPortfolio(await api('portfolio')); say('pfMsg', '已读取设备持仓。'); }
   finally { $('pfControls').disabled = false; }
 });
 task('pfMetaForm', 'submit', 'pfMsg', async () => {
-  const cashVal = Number($('pfCash').value);
-  if (!Number.isFinite(cashVal) || cashVal < 0 || cashVal > 999999999) throw new Error('可用资金范围 0–999999999 元。');
-  const cash_cent = Math.round(cashVal * 100), privacy = $('pfPrivacy').checked ? 1 : 0;
-  const before = {}, set = {};
-  if (cash_cent !== basePf.cash_cent) { before.cash_cent = basePf.cash_cent; set.cash_cent = cash_cent; }
-  if (privacy !== basePf.privacy) { before.privacy = basePf.privacy; set.privacy = privacy; }
-  if (Object.keys(set).length) {
-    await api('portfolio', {base:before, set});
-    basePf.cash_cent = cash_cent; basePf.privacy = privacy;
-  }
-  say('pfMsg', '账户资金与隐私设置已同步。');
+  const patch = portfolioMetaPatch();
+  $('pfControls').disabled = true;
+  try {
+    if (Object.keys(patch.set).length) applyPortfolioMeta(await api('portfolio', patch));
+    say('pfMsg', '账户资金与隐私设置已同步。');
+  } finally { $('pfControls').disabled = false; }
 });
 task('configForm', 'submit', 'configMsg', async () => {
   const before = {}, set = {};

@@ -16,6 +16,10 @@ typedef enum {
 bool market_symbol_valid(const char *symbol);
 market_session_t market_session(time_t utc, const security_t *detail);
 const char *market_session_name(market_session_t session);
+/* China midnight of the most recent exchange day whose minute session has opened, or 0. */
+time_t market_minute_day(time_t utc);
+/* Sample sorted, validated minute rows for this exact trading day, retaining both endpoints. */
+bool market_chart_spark(const chart_t *chart, time_t day, dash_watch_spark_t *out);
 /* Parse one complete assignment in place; only the requested symbol may match. */
 bool market_quote_parse(char *line, bool sina, const security_t *security, time_t fetched, quote_t *out);
 /* NUL-terminated body, length excludes NUL. On failure discard the output. */

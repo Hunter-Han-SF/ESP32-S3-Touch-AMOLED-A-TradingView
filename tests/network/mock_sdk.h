@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include <pthread.h>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -52,6 +53,14 @@ void vTaskDelay(int ms);
 #define vTaskDelete(t) ((void)(t))
 
 int64_t esp_timer_get_time(void);
+extern time_t mock_utc;
+time_t mock_time(time_t *out);
+#define time mock_time
+enum { MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2 };
+void *heap_caps_malloc(size_t size, unsigned caps);
+extern bool mock_fail_list_alloc;
+extern unsigned mock_list_allocations;
+extern size_t mock_list_bytes;
 void esp_fill_random(void *buf, size_t n);
 size_t mock_strlcpy(char *dst, const char *src, size_t size);
 #define strlcpy mock_strlcpy
@@ -147,7 +156,7 @@ esp_err_t httpd_start(httpd_handle_t *server, httpd_config_t *cfg);
 esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *route);
 #define httpd_req_to_sockfd(r) 1
 esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *key, const char *val);
-#define httpd_resp_set_type(r, type) ((void)(r))
+esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type);
 #define httpd_resp_set_status(r, value) ((r)->status = (value))
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *key, char *dst, size_t size);
 int httpd_req_recv(httpd_req_t *r, char *dst, size_t size);
@@ -178,8 +187,11 @@ extern int mock_mode;
 extern uint16_t mock_pin_sample;
 extern bool mock_fail_start, mock_fail_commit, mock_fail_close, mock_fail_send;
 extern void (*mock_during_send)(void);
-extern char mock_response[2048], mock_allow_origin[64], mock_policy[256];
-extern const char *mock_origin, *mock_receipt;
+extern bool mock_fail_portfolio_save;
+extern void (*mock_before_portfolio_save)(void);
+extern unsigned mock_portfolio_changes, mock_refreshes;
+extern char mock_response[], mock_allow_origin[64], mock_policy[256];
+extern const char *mock_origin, *mock_receipt, *mock_content_type, *mock_response_type;
 int mock_preflight(esp_netif_t *net, const char *host, uint32_t peer, const char *path);
 extern esp_err_t mock_send_result;
 int mock_request(esp_netif_t *net, const char *host, uint32_t peer, const char *token,

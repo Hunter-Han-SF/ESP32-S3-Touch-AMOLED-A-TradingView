@@ -69,6 +69,12 @@ void mock_stop_worker(void)
 }
 void mock_advance_ms(unsigned ms) { clock_us += 1000LL * ms; }
 int64_t esp_timer_get_time(void) { return clock_us; }
+time_t mock_utc = 1796176800;
+time_t mock_time(time_t *out)
+{
+    if (out) *out = mock_utc;
+    return mock_utc;
+}
 EventGroupHandle_t xEventGroupCreate(void) { event_bits = 0; return &event_bits; }
 unsigned xEventGroupWaitBits(EventGroupHandle_t e, unsigned mask, int clear, int all, int timeout)
 {
@@ -86,6 +92,18 @@ size_t mock_strlcpy(char *dst, const char *src, size_t size)
         dst[n] = '\0';
     }
     return len;
+}
+
+bool mock_fail_list_alloc;
+unsigned mock_list_allocations;
+size_t mock_list_bytes;
+void *heap_caps_malloc(size_t size, unsigned caps)
+{
+    assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (mock_fail_list_alloc) { mock_fail_list_alloc = false; return NULL; }
+    ++mock_list_allocations;
+    mock_list_bytes = size;
+    return malloc(size);
 }
 
 esp_netif_t mock_sta, mock_ap = {.addr = 0xc0a80401};
@@ -349,10 +367,12 @@ esp_err_t nvs_commit(nvs_handle_t nvs)
 }
 void nvs_close(nvs_handle_t nvs) { staged_size = 0; }
 
-const char mock_page[] __asm__("_binary_portal_html_start") = "<html></html>";
+const char mock_page[] __asm__("_binary_portal_html_start") =
+#include "portal_page.inc"
+;
 const security_t dash_indices[3] = {0};
 void dash_board_time_synced(void) {}
-static dash_config_t dashboard_config = {.revision = 1, .refresh_sec = 5};
+static dash_config_t dashboard_config = {.revision = 1, .refresh_sec = 5, .brightness = 65};
 void dash_config_get(dash_config_t *out) { *out = dashboard_config; }
 esp_err_t dash_config_replace(const dash_config_t *old, const dash_config_t *next)
 {
@@ -362,15 +382,25 @@ esp_err_t dash_config_replace(const dash_config_t *old, const dash_config_t *nex
     return ESP_OK;
 }
 static dash_portfolio_t dashboard_portfolio = {.revision = 1};
+bool mock_fail_portfolio_save;
+void (*mock_before_portfolio_save)(void);
 void dash_portfolio_get(dash_portfolio_t *out) { *out = dashboard_portfolio; }
 esp_err_t dash_portfolio_replace(const dash_portfolio_t *old, const dash_portfolio_t *next)
 {
+    if (mock_before_portfolio_save) {
+        void (*other_writer)(void) = mock_before_portfolio_save;
+        mock_before_portfolio_save = NULL;
+        other_writer();
+    }
     if (old && old->revision != dashboard_portfolio.revision) return ESP_ERR_INVALID_STATE;
+    if (mock_fail_portfolio_save) { mock_fail_portfolio_save = false; return ESP_FAIL; }
     dashboard_portfolio = *next;
     ++dashboard_portfolio.revision;
     return ESP_OK;
 }
-void dash_data_refresh(void) {}
+unsigned mock_portfolio_changes, mock_refreshes;
+void dash_data_portfolio_changed(void) { ++mock_portfolio_changes; }
+void dash_data_refresh(void) { ++mock_refreshes; }
 bool dash_quote_get(const char *sym, quote_t *out) { return false; }
 bool dash_lookup(const char *sym, char hex[129], double *price, time_t *ts) { return false; }
 esp_err_t calendar_import(int year, const char *dates) { return ESP_OK; }
@@ -378,8 +408,8 @@ esp_err_t calendar_import(int year, const char *dates) { return ESP_OK; }
 static const httpd_uri_t *routes[24];
 static unsigned route_count;
 static uint32_t local_ip, peer_ip;
-char mock_response[2048], mock_allow_origin[64], mock_policy[256];
-const char *mock_origin, *mock_receipt;
+char mock_response[sizeof(mock_page) > 24576 ? sizeof(mock_page) : 24576], mock_allow_origin[64], mock_policy[256];
+const char *mock_origin, *mock_receipt, *mock_content_type = "application/json", *mock_response_type;
 esp_err_t mock_send_result;
 bool mock_fail_send;
 void (*mock_during_send)(void);
@@ -403,7 +433,7 @@ int mock_getsockname(int fd, struct sockaddr *addr, socklen_t *len) { return soc
 int mock_getpeername(int fd, struct sockaddr *addr, socklen_t *len) { return socket_address(peer_ip, addr, len); }
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *key, char *dst, size_t size)
 {
-    const char *value = !strcmp(key, "Host") ? r->host : !strcmp(key, "Content-Type") ? "application/json" :
+    const char *value = !strcmp(key, "Host") ? r->host : !strcmp(key, "Content-Type") ? mock_content_type :
                         !strcmp(key, "Origin") ? mock_origin : !strcmp(key, "X-Handoff-Receipt") ? mock_receipt :
                         !strcmp(key, "X-Dashboard-Token") ? r->token : NULL;
     if (!value || strlen(value) >= size) return ESP_FAIL;
@@ -427,6 +457,11 @@ esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *msg)
     strcpy(mock_response, msg);
     return ESP_OK;
 }
+esp_err_t httpd_resp_set_type(httpd_req_t *req, const char *type)
+{
+    mock_response_type = type;
+    return ESP_OK;
+}
 esp_err_t httpd_resp_set_hdr(httpd_req_t *req, const char *key, const char *value)
 {
     if (!strcmp(key, "Access-Control-Allow-Origin")) strlcpy(mock_allow_origin, value, sizeof(mock_allow_origin));
@@ -441,6 +476,7 @@ static int dispatch(esp_netif_t *net, const char *host, uint32_t peer, const cha
                        .token = token, .body = body, .content_len = body ? strlen(body) : 0, .status = "200 OK"};
     local_ip = net->addr;
     peer_ip = peer;
+    mock_response_type = "text/html";
     mock_response[0] = mock_allow_origin[0] = mock_policy[0] = '\0';
     for (unsigned i = 0; i < route_count; ++i) {
         if (routes[i]->method == req.method && !strcmp(routes[i]->uri, path)) {
