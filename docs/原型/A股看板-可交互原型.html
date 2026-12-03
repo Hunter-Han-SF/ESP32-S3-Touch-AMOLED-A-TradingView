@@ -71,6 +71,7 @@
 #asb-root .asb-chart .probe path{fill:none;stroke:var(--asb-accent);stroke-dasharray:3 2;}
 #asb-root .asb-orient label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:52px;border-bottom:1px solid var(--asb-line);font-size:18px;}
 #asb-root .asb-orient select{font:inherit;font-size:15px;background:var(--asb-surface);border:0;border-radius:6px;padding:7px;color:var(--asb-fg);color-scheme:dark;}
+#asb-root .asb-orient p{margin:8px 0;color:var(--asb-fg-2);font-size:var(--asb-t12);line-height:1.5;}
 #asb-root .asb-orient [hidden]{display:none;}
 #asb-root .asb-orient .confirm{height:40px;color:var(--asb-accent);}
 #asb-root .asb-key-guide{display:flex;gap:8px;margin:8px 0;color:var(--asb-fg-2);font-size:13px;}
@@ -299,7 +300,8 @@
           <section class="asb-page" data-page="settings" data-od-id="page-settings" aria-label="设置页">
             <div class="asb-h"><h2>设置</h2></div>
             <div class="asb-orient">
-              <label>方向模式<select id="asb-mode"></select></label>
+              <label>方向模式<select id="asb-mode" aria-describedby="asb-mode-help"></select></label>
+              <p id="asb-mode-help"></p>
               <label id="asb-lock-row">固定键边<select id="asb-lock"></select></label>
               <button type="button" class="confirm" id="asb-confirm" hidden>确认固定方向（10 秒后还原）</button>
               <div id="asb-bindings" hidden></div>
@@ -746,6 +748,11 @@
   var angles = { top: 0, left: -90, right: 90, bottom: 180 };
   var poses = { top: '按键在上', left: '按键在左', right: '按键在右', bottom: '按键在下', flat: '平放' };
   var modes = { fixed: '固定方向', auto: '随摆放旋转', edge: '换边选页' };
+  var modeHelp = {
+    fixed: '选好按键朝哪边，画面方向就固定下来。',
+    auto: '设备放稳后，画面自动转正，仍停在当前页。',
+    edge: '换一条边立稳就打开对应页，设置和详情会留在原页。'
+  };
   var bindings = { left: 'market', right: 'watchlist', top: 'clock' };
   var edgeNames = { left: '原左边', right: '原右边', top: 'USB-C 边' };
   var fixedEdge = 'top', mode = 'fixed', preview = null, previewTimer;
@@ -777,6 +784,7 @@
     root.toggleAttribute('data-case-side', caseSide !== 'top' || panel !== 'top');
     $('.asb-key-guide').dataset.edge = panel;
     $('#asb-mode').value = mode; $('#asb-lock').value = preview || fixedEdge;
+    $('#asb-mode-help').textContent = modeHelp[mode];
     $('#asb-lock-row').hidden = mode !== 'fixed'; $('#asb-confirm').hidden = !preview;
     $('#asb-bindings').hidden = mode !== 'edge';
     $('#asb-align').hidden = mode !== 'fixed' || pose === 'flat' || pose === fixedEdge;

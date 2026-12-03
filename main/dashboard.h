@@ -53,7 +53,8 @@ typedef struct {
 } chart_t;
 typedef struct {
     bool online, setup_ap;
-    char address[24], ap_ssid[32], ap_password[20], pairing_code[16];
+    bool wifi_configured; /* Valid saved station credentials, including while offline. */
+    char address[24], ap_ssid[32], pairing_code[5];
 } network_status_t;
 extern const security_t dash_indices[3];
 
