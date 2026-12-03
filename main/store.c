@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "refresh.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -39,7 +40,7 @@ static bool valid_config(const dash_config_t *c)
     if (c->count > DASH_WATCH_MAX || (unsigned)c->mode > MODE_EDGE_PAGES ||
         (unsigned)c->edge > EDGE_BOTTOM || (unsigned)c->source_mode > SOURCE_SINA ||
         c->brightness < 1 || c->brightness > 100 || c->sleep_sec > 3600 ||
-        (c->refresh_sec != 5 && c->refresh_sec != 10 && c->refresh_sec != 30)) return false;
+        !dash_refresh_valid(c->refresh_sec)) return false;
     for (size_t i = 0; i < 4; ++i) {
         if ((unsigned)c->edge_page[i] > PAGE_WATCH) return false;
     }

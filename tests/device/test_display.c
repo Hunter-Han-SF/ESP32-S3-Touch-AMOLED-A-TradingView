@@ -38,7 +38,7 @@ static esp_lcd_panel_io_color_trans_done_cb_t original_done;
 void __real_app_main(void);
 int ashare_test_gpio_get_level(gpio_num_t pin);
 void __real_dash_network_status(network_status_t *out);
-void __real_dash_data_view(page_t p, const security_t *s, chart_period_t period, bool awake);
+void __real_dash_data_view(page_t p, const security_t *s, chart_period_t period, bool awake, bool sectors);
 esp_err_t __real_esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t panel, int xs, int ys, int xe, int ye, const void *pixels);
 esp_err_t __real_esp_lcd_panel_io_register_event_callbacks(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_io_callbacks_t *cbs, void *ctx);
 
@@ -66,10 +66,10 @@ void __wrap_dash_network_status(network_status_t *out)
     if (override >= 0) out->wifi_configured = override != 0;
 }
 
-void __wrap_dash_data_view(page_t p, const security_t *s, chart_period_t period, bool awake)
+void __wrap_dash_data_view(page_t p, const security_t *s, chart_period_t period, bool awake, bool sectors)
 {
     if (awake) atomic_store(&page, (int)p);
-    __real_dash_data_view(p, s, period, awake);
+    __real_dash_data_view(p, s, period, awake, sectors);
 }
 
 esp_err_t __wrap_esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t panel, int xs, int ys, int xe, int ye, const void *pixels)

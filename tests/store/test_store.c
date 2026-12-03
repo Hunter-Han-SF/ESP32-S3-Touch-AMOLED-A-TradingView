@@ -63,6 +63,7 @@ static void expect_config(dash_config_t expected)
 
 static void seed(void)
 {
+    CHECK(read_config().refresh_sec == 5);
     dash_config_t cfg = settings();
     cfg.revision = 987; /* the store owns the revision */
     CHECK(dash_config_save(&cfg) == ESP_OK);
@@ -89,6 +90,20 @@ static void verify_cas(void)
     expect_config(cfg);
 }
 
+static void change_refresh(int previous, int next)
+{
+    nvs_handle_t nvs;
+    dash_config_t cfg;
+    size_t size = sizeof(cfg);
+    CHECK(nvs_open("dashboard", NVS_READWRITE, &nvs) == ESP_OK);
+    CHECK(nvs_get_blob(nvs, "cfg_v1", &cfg, &size) == ESP_OK && size == sizeof(cfg));
+    nvs_close(nvs);
+    CHECK(cfg.refresh_sec == previous);
+    expect_config(cfg);
+    cfg.refresh_sec = next;
+    CHECK(dash_config_save(&cfg) == ESP_OK);
+}
+
 static void invalid_config(void)
 {
     dash_config_t before = read_config(), bad = before;
@@ -98,6 +113,13 @@ static void invalid_config(void)
     bad = before;
     bad.brightness = 101;
     CHECK(dash_config_save(&bad) == ESP_ERR_INVALID_ARG);
+    expect_config(before);
+    bad = before;
+    const uint16_t invalid_intervals[] = {0, 2, 4, 15, 31, UINT16_MAX};
+    for (size_t i = 0; i < sizeof(invalid_intervals) / sizeof(invalid_intervals[0]); ++i) {
+        bad.refresh_sec = invalid_intervals[i];
+        CHECK(dash_config_save(&bad) == ESP_ERR_INVALID_ARG);
+    }
     expect_config(before);
 }
 
@@ -289,10 +311,11 @@ static void checkpoint_and_readd(void)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 2);
+    CHECK(argc == 2 || (argc == 4 && strcmp(argv[1], "refresh") == 0));
     CHECK(dash_store_init() == ESP_OK);
     const char *step = argv[1];
-    if (strcmp(step, "seed") == 0) seed();
+    if (argc == 4) change_refresh(atoi(argv[2]), atoi(argv[3]));
+    else if (strcmp(step, "seed") == 0) seed();
     else if (strcmp(step, "cas") == 0) cas();
     else if (strcmp(step, "verify-cas") == 0) verify_cas();
     else if (strcmp(step, "invalid-config") == 0) invalid_config();

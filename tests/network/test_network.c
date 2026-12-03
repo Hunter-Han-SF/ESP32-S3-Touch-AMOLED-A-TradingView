@@ -349,6 +349,32 @@ static void search_api(void)
     assert(strstr(mock_response, "\"items\":[]"));
 }
 
+static void refresh_api(void)
+{
+    mock_seed(&old_station, sizeof(old_station));
+    assert(dash_network_start() == ESP_OK);
+    mock_tick();
+    mock_got_ip(&mock_sta, old_station.ssid, old_ip);
+    mock_tick();
+    pair_phone(&mock_sta, device().pairing_code);
+
+    const struct { int base; const char *set_json; int status, stored; } changes[] = {
+        {5, "1", 200, 1}, {1, "10", 200, 10}, {10, "3", 200, 3}, {3, "30", 200, 30}, {30, "5", 200, 5},
+        {5, "2", 400, 5}, {2, "1", 400, 5}, {5, "1.5", 400, 5}, {5, "\"3\"", 400, 5},
+        {5, "65537", 400, 5}, {3, "1", 409, 5},
+    };
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); ++i) {
+        char body[80];
+        snprintf(body, sizeof(body), "{\"base\":{\"refresh\":%d},\"set\":{\"refresh\":%s}}",
+                 changes[i].base, changes[i].set_json);
+        request(&mock_sta, "/api/config", body, token, changes[i].status);
+        request(&mock_sta, "/api/config", NULL, token, 200);
+        cJSON *cfg = cJSON_Parse(mock_response);
+        assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(cfg, "refresh")) == changes[i].stored);
+        cJSON_Delete(cfg);
+    }
+}
+
 static void scan_list(void)
 {
     const char *names[] = {"Desk 2.4G", "邻居", "Desk 2.4G"};
@@ -500,6 +526,7 @@ int main(int argc, char **argv)
     else if (!strcmp(name, "numeric-handoff")) { mock_fail_mdns = true; phone_handoff(false, false); }
     else if (!strcmp(name, "scan-list")) scan_list();
     else if (!strcmp(name, "search-api")) search_api();
+    else if (!strcmp(name, "refresh-api")) refresh_api();
     else if (!strcmp(name, "candidate-retry")) candidate_retry();
     else if (!strcmp(name, "candidate-retry-limits")) candidate_retry_limits();
     else if (!strcmp(name, "candidate-retry-deadline")) candidate_retry_deadline();

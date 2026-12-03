@@ -24,19 +24,22 @@
 <body>
 <div id="asb-root" class="asb-stage viz-dotted-background" lang="zh-CN" role="group" aria-label="ESP32-S3-Touch-AMOLED-2.16 A股看板界面原型（演示数据）">
 <style>
+@font-face{font-family:"Board Dash Text";src:url("./fonts/board-text.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap;}
+@font-face{font-family:"Board Dash Number";src:url("./fonts/board-number.woff2") format("woff2");font-style:normal;font-weight:500;font-display:swap;}
 #asb-root{
-  --asb-bg:#000000;
-  --asb-surface:#141419;
-  --asb-surface-2:#1d1d24;
-  --asb-fg:#f2f2f4;
-  --asb-fg-2:#9a9aa4;
-  --asb-fg-3:#5e5e68;
-  --asb-line:rgba(255,255,255,.08);
-  --asb-up:#f6465d;
-  --asb-down:#0ecb81;
-  --asb-flat:#9a9aa4;
-  --asb-flat-bg:#4a4a54;
-  --asb-accent:#f0b90b;
+  --board-text:"Board Dash Text","Microsoft YaHei UI","PingFang SC",sans-serif;
+  --board-number:"Board Dash Number","Bahnschrift",var(--board-text);
+  --asb-bg:var(--board-bg);
+  --asb-surface:var(--board-surface);
+  --asb-surface-2:var(--board-surfaceAlt);
+  --asb-fg:var(--board-fg);
+  --asb-fg-2:var(--board-muted);
+  --asb-fg-3:color-mix(in srgb,var(--board-muted) 55%,var(--board-bg));
+  --asb-line:var(--board-rule);
+  --asb-up:var(--board-red);
+  --asb-down:var(--board-green);
+  --asb-flat:var(--board-muted);
+  --asb-accent:var(--board-amber);
   --asb-case:#e8e6e1;
   --asb-case-ink:#6b6a66;
   --asb-keycap:#d6d3cc;
@@ -47,7 +50,8 @@
   --asb-t12:13px;--asb-t15:15px;--asb-t18:18px;--asb-t22:22px;--asb-t28:28px;--asb-t40:40px;--asb-t64:64px;
   --asb-ease:cubic-bezier(.2,0,0,1);
   --asb-d-fast:100ms;--asb-d-state:150ms;--asb-d-screen:300ms;
-  --asb-safe-x:28px;
+  --asb-safe-x:var(--board-bodyX);
+  --nav-y:var(--board-footerY);
   box-sizing:border-box;
   display:flex;flex-direction:column;align-items:center;gap:12px;
   width:100%;max-width:100%;
@@ -58,7 +62,8 @@
   -webkit-text-size-adjust:100%;
 }
 #asb-root *,#asb-root *::before,#asb-root *::after{box-sizing:border-box;}
-#asb-root[data-color-mode="green-up"]{--asb-up:#0ecb81;--asb-down:#f6465d;}
+#asb-root[data-color-mode="green-up"]{--asb-up:var(--board-green);--asb-down:var(--board-red);}
+#asb-root[data-case-side]{--nav-y:var(--board-sideFooterY);}
 #asb-root .asb-frame{position:relative;width:min(100%,584px,calc(100svh - 36px));aspect-ratio:584/612;overflow:clip;}
 #asb-root .asb-scale{position:absolute;inset:0 auto auto 0;transform-origin:top left;width:584px;display:flex;flex-direction:column;align-items:center;gap:39px;padding-top:50px;}
 #asb-root .asb-device{transform:rotate(var(--case-angle,0deg));}
@@ -69,11 +74,6 @@
 #asb-root[data-case-side] .asb-keybar{display:none;}
 #asb-root .asb-chart .probe text{fill:var(--asb-fg);paint-order:stroke;stroke:#000;stroke-width:4px;stroke-linejoin:round;}
 #asb-root .asb-chart .probe path{fill:none;stroke:var(--asb-accent);stroke-dasharray:3 2;}
-#asb-root .asb-orient label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:52px;border-bottom:1px solid var(--asb-line);font-size:18px;}
-#asb-root .asb-orient select{font:inherit;font-size:15px;background:var(--asb-surface);border:0;border-radius:6px;padding:7px;color:var(--asb-fg);color-scheme:dark;}
-#asb-root .asb-orient p{margin:8px 0;color:var(--asb-fg-2);font-size:var(--asb-t12);line-height:1.5;}
-#asb-root .asb-orient [hidden]{display:none;}
-#asb-root .asb-orient .confirm{height:40px;color:var(--asb-accent);}
 #asb-root .asb-key-guide{display:flex;gap:8px;margin:8px 0;color:var(--asb-fg-2);font-size:13px;}
 #asb-root .asb-key-guide[data-edge="left"]{flex-direction:column-reverse;align-items:flex-start;}
 #asb-root .asb-key-guide[data-edge="right"]{flex-direction:column;align-items:flex-end;}
@@ -81,9 +81,9 @@
 #asb-root .asb-device{position:relative;width:508px;height:508px;padding:14px;border-radius:78px;background:var(--asb-case);box-shadow:0 24px 48px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.08),inset 0 2px 0 rgba(255,255,255,.7);}
 #asb-root .asb-key{position:absolute;top:-33px;width:46px;height:44px;margin:0;padding:0;border:0;background:transparent;cursor:pointer;}
 #asb-root .asb-key::before{content:"";position:absolute;left:0;right:0;bottom:0;height:24px;border-radius:7px 7px 0 0;background:var(--asb-keycap);box-shadow:inset 0 -1px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.6);transition:transform var(--asb-d-fast) var(--asb-ease),background var(--asb-d-fast) var(--asb-ease);}
-#asb-root .asb-key[data-key="io18"]{left:150px;}
+#asb-root .asb-key[data-key="boot"]{left:150px;}
 #asb-root .asb-key[data-key="pwr"]{left:231px;}
-#asb-root .asb-key[data-key="boot"]{left:312px;}
+#asb-root .asb-key[data-key="io18"]{left:312px;}
 #asb-root .asb-key::after{content:attr(data-label);position:absolute;left:50%;top:3px;transform:translateX(-50%);font-size:var(--asb-t12);letter-spacing:.06em;color:var(--asb-case-ink);font-family:var(--asb-font);line-height:1;white-space:nowrap;}
 #asb-root .asb-key:hover::before{background:#e2dfd8;}
 #asb-root .asb-key:active::before,#asb-root .asb-key.is-down::before{transform:translateY(2px);background:#c9c6bf;}
@@ -108,10 +108,12 @@
 #asb-root .asb-ico{width:18px;height:18px;flex:none;}
 #asb-root .asb-ico path,#asb-root .asb-ico rect,#asb-root .asb-ico circle{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
 #asb-root .asb-ico .fill{fill:currentColor;stroke:none;}
-/* 翻页由轨道位移控制。外框只裁切，避免原生选择框获得焦点时带动外框横滚。 */
-#asb-root .asb-pages{position:absolute;top:52px;bottom:80px;left:0;right:0;overflow:clip;z-index:1;}
-#asb-root .asb-track{display:flex;height:100%;width:2400px;transition:transform var(--asb-d-screen) var(--asb-ease);}
-#asb-root .asb-page{width:480px;height:100%;overflow:hidden;}
+/* 轨道只做水平导航。市场的两个纵向位置共用一个顶层页面。 */
+#asb-root .asb-pages{position:absolute;top:var(--board-bodyY);height:calc(var(--nav-y) - var(--board-bodyY) - 4px);left:0;right:0;overflow:clip;z-index:1;}
+#asb-root .asb-screen.has-menu .asb-pages{height:calc(var(--board-hintY) - var(--board-bodyY) - 4px);}
+#asb-root[data-case-side] .asb-screen.has-menu .asb-pages{height:calc(457px - var(--board-bodyY));}
+#asb-root .asb-track{display:flex;height:100%;transition:transform var(--asb-d-screen) var(--asb-ease);}
+#asb-root .asb-page{position:relative;flex:0 0 480px;height:100%;overflow:hidden;}
 #asb-root .asb-pscroll{height:100%;padding:0 var(--asb-safe-x);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;display:flex;flex-direction:column;}
 #asb-root .asb-pscroll::-webkit-scrollbar{display:none;}
 #asb-root .asb-h{display:flex;align-items:center;justify-content:space-between;height:44px;margin-bottom:4px;flex:none;}
@@ -119,23 +121,68 @@
 #asb-root .asb-chip{position:relative;height:44px;padding:0 14px;font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);line-height:1;}
 #asb-root .asb-chip::before{content:"";position:absolute;inset:9px 0;border:1px solid var(--asb-line);border-radius:999px;transition:background var(--asb-d-fast) var(--asb-ease);}
 #asb-root .asb-chip:active::before{background:var(--asb-surface-2);}
-#asb-root .asb-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;}
-#asb-root .asb-tile{background:var(--asb-surface);border-radius:var(--asb-r-card);padding:12px 12px 11px;line-height:1;cursor:pointer;transition:background var(--asb-d-fast) var(--asb-ease);width:100%;}
-#asb-root .asb-tile:hover{background:var(--asb-surface-2);}
-#asb-root .asb-tile .n{display:block;font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#asb-root .asb-tile .v{display:block;font-size:var(--asb-t28);font-weight:600;letter-spacing:-0.01em;margin-bottom:6px;white-space:nowrap;}
-#asb-root .asb-tile .c{display:block;font-size:var(--asb-t15);white-space:nowrap;}
-#asb-root .asb-card{background:var(--asb-surface);border-radius:var(--asb-r-card);padding:12px 12px 8px;margin-top:8px;flex:none;}
-#asb-root .asb-card-h{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);margin-bottom:4px;line-height:1;}
-#asb-root .asb-card-h strong{font-weight:500;color:var(--asb-fg);font-size:var(--asb-t15);letter-spacing:0;}
+#asb-root .asb-board-header{position:absolute;inset:0 0 auto;height:var(--board-bodyY);z-index:3;display:flex;align-items:flex-start;padding:14px 38px 0 52px;gap:10px;background:var(--asb-bg);}
+#asb-root .asb-board-header h2{margin:0;font-size:var(--board-fontText);font-weight:400;line-height:var(--board-fontTextLine);white-space:nowrap;}
+#asb-root .asb-board-header::before{content:"";position:absolute;left:40px;top:20px;width:4px;height:14px;border-radius:2px;background:var(--board-cyan);}
+#asb-root .asb-board-header[data-page="heat"]::before{background:var(--board-amber);}
+#asb-root .asb-board-header[data-page="settings"]::before{background:var(--board-violet);}
+#asb-root .asb-board-header .board-status{flex:1;min-width:0;text-align:right;color:var(--asb-fg-2);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);white-space:pre;}
+#asb-root .asb-board-header .board-back{align-self:center;color:var(--asb-accent);height:46px;margin:-12px 4px 0 -22px;padding:0 8px;font-size:18px;}
+#asb-root .has-menu .asb-board-header::before{display:none;}
+#asb-root .asb-board-header[hidden],#asb-root .asb-status[hidden],#asb-root .asb-market-body [hidden]{display:none;}
+#asb-root .asb-market-body{position:relative;margin-left:var(--board-bodyX);width:var(--board-bodyW);height:var(--board-bodyH);line-height:1;}
+#asb-root .asb-index-grid{display:grid;grid-template-columns:repeat(3,var(--board-indexW));gap:var(--board-indexGap);height:var(--board-indexH);}
+#asb-root .asb-index-grid .asb-tile{position:relative;overflow:hidden;background:var(--board-surfaceAlt);border-radius:12px;line-height:1;}
+#asb-root .asb-tile::after{content:"";position:absolute;right:9px;top:12px;width:22px;height:3px;border-radius:2px;background:var(--board-cyan);}
+#asb-root .asb-tile:nth-child(2)::after{background:var(--board-violet);}
+#asb-root .asb-tile:nth-child(3)::after{background:var(--board-amber);}
+#asb-root .asb-tile span{position:absolute;left:8px;right:6px;overflow:hidden;white-space:nowrap;}
+#asb-root .asb-tile .n{top:3px;font-size:20px;line-height:26px;}
+#asb-root .asb-tile .v{top:26px;font-family:var(--board-number);font-size:24px;font-weight:500;line-height:27px;}
+#asb-root .asb-tile .c,#asb-root .asb-tile .stamp{font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);}
+#asb-root .asb-tile .c{top:53px;}
+#asb-root .asb-tile .stamp{top:73px;color:var(--asb-fg-2);}
+#asb-root .asb-market-chart{position:absolute;top:var(--board-chartY);left:0;width:100%;height:var(--board-chartH);background:var(--board-surface);border-radius:12px;overflow:hidden;}
+#asb-root .asb-market-chart .chart-head,#asb-root .asb-market-chart .chart-note,#asb-root .asb-market-chart .chart-axis{position:absolute;left:var(--board-chartPlotX);right:var(--board-chartPlotX);display:flex;align-items:baseline;justify-content:space-between;white-space:nowrap;color:var(--board-muted);font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);}
+#asb-root .asb-market-chart .chart-head{top:3px;}
+#asb-root .chart-head strong{font-size:var(--board-fontText);line-height:var(--board-fontTextLine);font-weight:400;color:var(--board-fg);}
+#asb-root .asb-market-chart .chart-axis{top:137px;display:grid;grid-template-columns:1fr auto 1fr;}
+#asb-root .chart-axis span:last-child{text-align:right;}
+#asb-root .asb-market-chart .chart-note{top:164px;}
+#asb-root #asb-mk-chart{position:absolute;left:var(--board-chartPlotX);top:var(--board-chartPlotY);width:var(--board-chartPlotW);height:var(--board-chartPlotH);}
+#asb-root .asb-market-body .asb-sample{position:absolute;left:0;right:0;top:var(--board-breadthY);height:var(--board-breadthH);background:var(--board-surfaceAlt);border-radius:10px;}
+#asb-root .sample-head,#asb-root .sample-counts{position:absolute;left:12px;right:12px;display:flex;align-items:baseline;justify-content:space-between;font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);}
+#asb-root .sample-head{top:3px;}
+#asb-root .sample-head .date{color:var(--asb-fg-2);}
+#asb-root .sample-counts{top:26px;display:grid;grid-template-columns:repeat(3,52px) 1fr;align-items:start;}
+#asb-root .sample-bar{display:flex;height:5px;margin:7px 0 0 10px;overflow:hidden;background:var(--asb-line);}
+#asb-root .sample-bar i:nth-child(1){background:var(--asb-up);}
+#asb-root .sample-bar i:nth-child(2){background:var(--asb-flat);}
+#asb-root .sample-bar i:nth-child(3){background:var(--asb-down);}
+#asb-root .heat-head{position:absolute;top:4px;left:var(--board-heatLeft);right:4px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;line-height:var(--board-fontTextLine);}
+#asb-root .heat-head strong{font-size:var(--board-fontText);font-weight:400;}
+#asb-root .heat-head span{position:absolute;right:0;top:4px;color:var(--board-muted);font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);white-space:nowrap;}
+#asb-root .heat-grid{position:absolute;left:var(--board-heatLeft);top:var(--board-heatTop);display:grid;grid-template:repeat(3,var(--board-heatTileH)) / repeat(3,var(--board-heatTileW));gap:var(--board-heatGap);}
+#asb-root .heat-grid .heat-tile{position:relative;border-radius:12px;color:var(--board-fg);overflow:hidden;line-height:1;}
+#asb-root .heat-grid .heat-tile[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--board-amber);}
+#asb-root .heat-grid .heat-tile:disabled{cursor:default;opacity:1;}
+#asb-root .heat-tile span{position:absolute;left:10px;right:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+#asb-root .heat-tile .name{top:8px;line-height:var(--board-fontTextLine);font-size:var(--board-fontText);font-weight:400;}
+#asb-root .heat-tile .change{top:38px;line-height:var(--board-fontNumberLine);font-family:var(--board-number);font-size:var(--board-fontNumber);font-weight:500;}
+#asb-root .heat-info{position:absolute;left:var(--board-heatLeft);right:4px;top:var(--board-heatInfoY);color:var(--board-muted);font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);}
+#asb-root .heat-message{position:absolute;top:var(--board-heatTop);left:4px;right:4px;height:calc(var(--board-heatTileH) * 3 + var(--board-heatGap) * 2);display:grid;align-content:center;justify-items:center;gap:12px;border-radius:12px;background:var(--board-surface);color:var(--asb-fg-2);font-size:18px;}
+#asb-root .heat-message strong{font-size:22px;color:var(--asb-fg);font-weight:550;}
+#asb-root .heat-message button,#asb-root .heat-head button{min-height:38px;color:var(--board-amber);padding:0 8px;}
+#asb-root .market-position{pointer-events:none;position:absolute;left:var(--board-pageDotX);top:var(--board-pageDotY);width:var(--board-pageDotSize);height:calc(var(--board-pageDotGap) + var(--board-pagePillH));z-index:2;}
+#asb-root .market-position i{position:absolute;top:0;left:0;width:var(--board-pageDotSize);height:var(--board-pageDotSize);margin-top:calc((var(--board-pagePillH) - var(--board-pageDotSize)) / 2);border-radius:3px;background:var(--board-muted);opacity:.28;transition:opacity .8s ease;}
+#asb-root .market-position i+i{top:var(--board-pageDotGap);}
+#asb-root .market-position i.current{width:4px;height:var(--board-pagePillH);margin-top:0;background:var(--board-cyan);opacity:.52;}
+#asb-root .market-position i+i.current{background:var(--board-amber);}
+#asb-root .market-position.is-bright i{opacity:.59;transition-duration:70ms;}
+#asb-root .market-position.is-bright i.current{opacity:.96;}
 #asb-root .asb-chart{display:block;width:100%;height:auto;}
 #asb-root .asb-chart text{font-family:var(--asb-font);font-size:13px;fill:var(--asb-fg-2);letter-spacing:.01em;}
 #asb-root .asb-chart .grid{stroke:var(--asb-line);stroke-width:1;}
-#asb-root .asb-breadth{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;line-height:1;flex:none;}
-#asb-root .asb-breadth div{font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);}
-#asb-root .asb-breadth strong{display:block;font-size:var(--asb-t18);font-weight:500;margin-top:6px;letter-spacing:0;}
-#asb-root .asb-bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--asb-surface-2);margin:8px 0 10px;flex:none;}
-#asb-root .asb-bar span{display:block;height:100%;}
 #asb-root .asb-kv{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--asb-t15);line-height:1;flex:none;}
 #asb-root .asb-kv .k{color:var(--asb-fg-2);letter-spacing:.02em;font-size:var(--asb-t12);}
 #asb-root .asb-kv .v{font-size:var(--asb-t18);}
@@ -152,34 +199,70 @@
 #asb-root .asb-tag{display:inline-block;font-size:var(--asb-t12);line-height:1;padding:3px 5px;border-radius:4px;letter-spacing:.02em;flex:none;}
 #asb-root .asb-tag.up{background:color-mix(in srgb,var(--asb-up) 18%,transparent);}
 #asb-root .asb-tag.down{background:color-mix(in srgb,var(--asb-down) 18%,transparent);}
-#asb-root .asb-total{padding:6px 0 12px;line-height:1;flex:none;}
-#asb-root .asb-total .k{font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);}
-#asb-root .asb-total .v{font-size:var(--asb-t40);font-weight:600;letter-spacing:-0.01em;margin:8px 0;}
-#asb-root .asb-total .c{font-size:var(--asb-t15);}
-#asb-root .asb-set{display:flex;flex-direction:column;}
-#asb-root .asb-set button{display:grid;grid-template-columns:1fr auto 16px;align-items:center;gap:8px;height:56px;width:100%;border-bottom:1px solid var(--asb-line);font-size:var(--asb-t18);line-height:1;transition:background var(--asb-d-fast) var(--asb-ease);}
-#asb-root .asb-set button:last-child{border-bottom:0;}
-#asb-root .asb-set button:hover{background:rgba(255,255,255,.03);}
-#asb-root .asb-set .v{font-size:var(--asb-t15);color:var(--asb-fg-2);text-align:right;}
-#asb-root .asb-set svg{width:16px;height:16px;stroke:var(--asb-fg-3);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
-#asb-root .asb-clock{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:22px;line-height:1;}
-#asb-root .asb-clock .t{font-size:var(--asb-t64);font-weight:600;letter-spacing:-0.02em;}
-#asb-root .asb-clock .d{font-size:var(--asb-t15);color:var(--asb-fg-2);margin-top:12px;letter-spacing:.02em;}
-#asb-root .asb-clock .s{margin-top:12px;font-size:var(--asb-t15);}
-#asb-root .asb-clock .idx{width:100%;margin-top:26px;display:flex;flex-direction:column;}
-#asb-root .asb-clock .idx div{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:baseline;height:40px;border-bottom:1px solid var(--asb-line);font-size:var(--asb-t15);}
-#asb-root .asb-clock .idx div:last-child{border-bottom:0;}
-#asb-root .asb-clock .idx .n{color:var(--asb-fg-2);text-align:left;}
-#asb-root .asb-clock .idx .v{font-size:var(--asb-t18);}
-#asb-root .asb-clock .idx .c{min-width:64px;text-align:right;}
-#asb-root .asb-dots{position:absolute;bottom:50px;left:0;right:0;display:flex;justify-content:center;gap:2px;z-index:2;background:linear-gradient(rgba(0,0,0,0),var(--asb-bg) 55%);}
-#asb-root .asb-dots button{width:26px;height:26px;display:flex;align-items:center;justify-content:center;}
-#asb-root .asb-dots button span{display:block;width:6px;height:6px;border-radius:50%;background:var(--asb-fg-3);transition:background var(--asb-d-state) var(--asb-ease),transform var(--asb-d-state) var(--asb-ease);}
-#asb-root .asb-dots button[aria-current="true"] span{background:var(--asb-fg);transform:scale(1.34);}
-#asb-root .asb-keybar{position:absolute;bottom:0;left:0;right:0;height:52px;padding:0 44px 12px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:var(--asb-t12);letter-spacing:.02em;color:var(--asb-fg-2);z-index:3;line-height:1;background:linear-gradient(rgba(0,0,0,0),var(--asb-bg) 45%);}
-#asb-root .asb-keybar span:nth-child(2){text-align:center;}
-#asb-root .asb-keybar span:nth-child(3){text-align:right;}
-#asb-root .asb-keybar .is-off{color:var(--asb-fg-3);}
+#asb-root .asb-board-header,#asb-root .asb-market-body,#asb-root .asb-settings,#asb-root .asb-nav{font-family:var(--board-text);font-weight:400;}
+#asb-root .asb-settings{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;margin-left:var(--board-bodyX);width:var(--board-bodyW);height:100%;padding:0;touch-action:none;}
+#asb-root .asb-settings::-webkit-scrollbar{display:none;}
+#asb-root .set-group+.set-group{margin-top:var(--board-settingsGroupGap);}
+#asb-root .set-group h3{position:relative;height:var(--board-settingsHeaderH);margin:0;padding:5px 0 0 14px;color:var(--group-color);font-size:var(--board-fontCaption);font-weight:400;line-height:var(--board-fontCaptionLine);}
+#asb-root .set-group h3::before{content:"";position:absolute;left:2px;top:9px;width:3px;height:13px;border-radius:2px;background:var(--group-color);}
+#asb-root .set-rows{overflow:hidden;border-radius:13px;background:var(--board-surface);}
+#asb-root .set-rows .set-row{position:relative;width:100%;height:var(--board-settingsRowH);display:block;font-size:var(--board-fontText);line-height:var(--board-fontTextLine);}
+#asb-root .set-row+.set-row::before{content:"";position:absolute;top:0;left:14px;right:14px;height:1px;background:var(--board-rule);}
+#asb-root .set-row span{position:absolute;top:11px;}
+#asb-root .set-row span:first-child{left:14px;}
+#asb-root .set-row .v{right:38px;max-width:192px;color:var(--board-muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#asb-root .set-row .chevron{right:9px;width:18px;text-align:left;color:var(--group-color);}
+#asb-root .asb-settings .option{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;width:100%;min-height:54px;margin-bottom:5px;padding:0 16px;border-radius:10px;background:var(--board-surface);font-size:20px;line-height:26px;}
+#asb-root .asb-settings .option[aria-pressed="true"]{background:color-mix(in srgb,var(--board-amber) 14%,var(--board-surface));color:var(--board-amber);}
+#asb-root .asb-settings .option .selected-mark{font-family:var(--asb-font);font-size:21px;}
+#asb-root .asb-settings .option.mode{min-height:100px;margin-bottom:10px;align-content:center;row-gap:9px;}
+#asb-root .asb-settings .option small{grid-column:1/-1;color:var(--board-muted);font-size:16px;line-height:22px;}
+#asb-root .setting-info{padding:6px 12px 12px;font-size:20px;line-height:1.45;}
+#asb-root .setting-info p{margin:7px 0 13px;}
+#asb-root .setting-info .muted,#asb-root .settings-status{color:var(--board-muted);font-size:16px;line-height:24px;}
+#asb-root .setting-info .value{color:var(--board-amber);}
+#asb-root .setting-info .option{margin-top:10px;}
+#asb-root .settings-status{padding:8px 14px;}
+#asb-root .settings-status p{margin:6px 0;}
+#asb-root .touch-check{position:relative;min-height:350px;height:100%;}
+#asb-root .touch-check p{position:absolute;top:22%;left:50%;transform:translateX(-50%);margin:0;width:100%;text-align:center;font-size:17px;color:var(--board-muted);}
+#asb-root .touch-check button{position:absolute;width:54px;height:54px;display:grid;place-items:center;border-radius:10px;background:var(--board-surfaceAlt);font-size:22px;}
+#asb-root .touch-check button.active{background:var(--board-amber);color:var(--board-bg);}
+#asb-root .asb-settings button:hover,#asb-root .asb-market-body button:hover{filter:brightness(1.12);}
+#asb-root .asb-battery{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+#asb-root .asb-battery-reading,#asb-root .asb-wifi-slash{display:none;}
+#asb-root .asb-status.is-offline .asb-wifi-slash,#asb-root .is-clock .asb-battery-reading{display:inline;}
+#asb-root .is-clock .asb-status{display:flex;justify-content:space-between;}
+#asb-root .is-clock .asb-time{display:none;}
+#asb-root .is-clock .asb-pill{padding:0;border:0;gap:8px;font-size:15px;color:var(--asb-fg);}
+#asb-root .is-clock .asb-dot{width:14px;height:3px;border-radius:2px;background:var(--asb-accent);}
+#asb-root .is-clock .asb-right{gap:8px;font-size:14px;color:var(--asb-fg-2);}
+#asb-root .is-clock .asb-battery-reading{color:var(--asb-fg);}
+#asb-root .is-clock .asb-status.is-error #asb-src,#asb-root .is-clock .asb-status.is-offline #asb-src{color:var(--asb-accent);}
+#asb-root .asb-clock{flex:1;display:grid;grid-template-rows:1fr auto;gap:12px;padding-bottom:12px;line-height:1;}
+#asb-root .asb-clock-face{display:grid;grid-template-columns:1fr auto;align-items:center;padding:0 16px;}
+#asb-root .asb-clock-time{font-size:86px;line-height:1;font-weight:600;letter-spacing:.005em;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;}
+#asb-root .asb-clock-calendar{min-width:112px;display:grid;gap:9px;padding-left:18px;border-left:1px solid #45454c;font-size:21px;white-space:nowrap;}
+#asb-root .asb-clock-week{color:var(--asb-fg-2);font-size:16px;letter-spacing:.04em;}
+#asb-root .asb-clock-panel{padding:16px 0 20px;border-radius:18px;background:var(--clock-panel,#19191e);}
+#asb-root .asb-clock-panel header{display:flex;align-items:baseline;justify-content:space-between;margin:0 16px 18px;gap:6px;}
+#asb-root .asb-clock-panel h2{margin:0;font-size:17px;font-weight:600;}
+#asb-root .asb-clock-stamp{font-size:14px;color:var(--asb-fg-2);white-space:nowrap;}
+#asb-root .asb-clock-quotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));}
+#asb-root .asb-clock-quotes>div{display:grid;align-content:start;padding:0 15px;white-space:nowrap;}
+#asb-root .asb-clock-quotes>div+div{border-left:1px solid #38383f;}
+#asb-root .asb-clock-quotes .n{font-size:16px;color:var(--asb-fg-2);}
+#asb-root .asb-clock-quotes .v{margin:10px 0 7px;font-size:25px;font-weight:600;}
+#asb-root .asb-clock-quotes .c{font-size:18px;font-weight:500;}
+#asb-root .asb-screen{filter:brightness(var(--screen-light,1));}
+#asb-root[data-dim-clock="true"] .is-clock{filter:brightness(.45);}
+#asb-root .asb-nav{position:absolute;top:var(--nav-y);left:var(--board-bodyX);width:var(--board-bodyW);height:var(--board-footerH);display:grid;grid-template-columns:repeat(4,102px);column-gap:5px;z-index:2;background:transparent;}
+#asb-root .asb-nav button{position:relative;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;height:var(--board-footerH);color:var(--board-muted);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);font-weight:400;}
+#asb-root .asb-nav button[aria-current="page"]{color:var(--board-amber);}
+#asb-root .asb-nav button[aria-current="page"]::after{content:"";position:absolute;bottom:3px;left:39px;width:24px;height:2px;border-radius:1px;background:var(--board-amber);}
+#asb-root .asb-nav[hidden],#asb-root .market-position[hidden]{display:none;}
+#asb-root .asb-keybar{position:absolute;top:var(--board-hintY);left:36px;right:36px;display:flex;align-items:center;justify-content:center;gap:20px;color:var(--board-muted);z-index:3;white-space:nowrap;font-family:var(--board-text);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);font-weight:400;}
+#asb-root .asb-keybar .is-off{color:var(--board-muted);}
 #asb-root .asb-keybar .is-hit{color:var(--asb-fg);}
 #asb-root .asb-detail{position:absolute;top:52px;bottom:52px;left:0;right:0;z-index:4;background:var(--asb-bg);overflow:hidden;transform:translateX(100%);transition:transform var(--asb-d-screen) var(--asb-ease);}
 #asb-root .asb-dscroll{height:100%;padding:0 var(--asb-safe-x) 14px;overflow-y:auto;scrollbar-width:none;}
@@ -224,11 +307,7 @@
 #asb-root .sk-t{background:var(--asb-surface-2);border-radius:6px;color:transparent !important;user-select:none;}
 #asb-root .sk-b{background:var(--asb-surface-2);border-radius:8px;}
 #asb-root .sk-b>*{visibility:hidden;}
-#asb-root .asb-off{position:absolute;inset:0;z-index:9;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:rgba(242,242,244,.6);line-height:1;cursor:pointer;}
-#asb-root .asb-off .t{font-size:var(--asb-t40);font-weight:500;letter-spacing:-0.01em;}
-#asb-root .asb-off .s{font-size:var(--asb-t12);letter-spacing:.06em;}
-#asb-root .asb-off[hidden]{display:none;}
-#asb-root .asb-off:focus-visible{outline:2px solid var(--asb-fg-2);outline-offset:-6px;border-radius:var(--asb-r-screen);}
+#asb-root .asb-off{position:absolute;inset:0;z-index:9;background:#000;}
 #asb-root .asb-legend{display:flex;align-items:center;gap:10px;font-size:var(--asb-t12);letter-spacing:.02em;color:inherit;opacity:.72;line-height:1;}
 #asb-root .asb-legend span+span::before{content:"·";margin-right:10px;}
 #asb-root .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
@@ -237,49 +316,65 @@
 #asb-root .flash-up{animation:asb-flash-up 150ms var(--asb-ease);}
 #asb-root .flash-down{animation:asb-flash-down 150ms var(--asb-ease);}
 @media (prefers-reduced-motion:reduce){
-  #asb-root .asb-track,#asb-root .asb-detail,#asb-root .asb-key,#asb-root .asb-seg button,#asb-root .asb-dots button span{transition:none;}
+  #asb-root .asb-track,#asb-root .asb-detail,#asb-root .asb-key,#asb-root .asb-seg button,#asb-root .market-position{transition:none;}
   #asb-root .flash-up,#asb-root .flash-down{animation:none;}
 }
+html.embed-screen,html.embed-screen body{width:480px;height:480px;min-height:0;background:#000;overflow:hidden;}
+html.embed-screen #asb-root,html.embed-screen #asb-root .asb-frame,html.embed-screen #asb-root .asb-scale,html.embed-screen #asb-root .asb-device{position:relative;inset:auto;width:480px;height:480px;min-height:0;max-width:none;margin:0;padding:0;display:block;transform:none!important;background:transparent;box-shadow:none;border-radius:0;}
+html.embed-screen #asb-root .asb-tools,html.embed-screen #asb-root .asb-key,html.embed-screen #asb-root .asb-usb,html.embed-screen #asb-root .asb-legend{display:none;}
+html.embed-screen #asb-root .asb-screen{border-radius:0;}
 </style>
 
 <div class="asb-frame"><div class="asb-scale">
   <div class="asb-device" data-od-id="device">
     <span class="asb-usb" role="img" aria-label="USB-C 接口"></span>
-    <button type="button" class="asb-key" data-key="io18" data-label="IO18" aria-label="IO18 键：短按翻页，长按回大盘"></button>
-    <button type="button" class="asb-key" data-key="pwr" data-label="PWR" aria-label="电源键：短按亮灭屏，长按关机"></button>
     <button type="button" class="asb-key" data-key="boot" data-label="BOOT" aria-label="BOOT 键：短按返回，长按刷新"></button>
+    <button type="button" class="asb-key" data-key="pwr" data-label="PWR" aria-label="PWR 键，短按息屏或唤醒，实机长按关机"></button>
+    <button type="button" class="asb-key" data-key="io18" data-label="KEY" aria-label="KEY 键，短按翻页或切换图表周期，长按回大盘"></button>
     <div class="asb-screen" id="asb-screen">
       <header class="asb-status" data-od-id="status">
         <div class="asb-pill" id="asb-mkt"><span class="asb-dot" aria-hidden="true"></span><span id="asb-mkt-text">盘中</span></div>
         <div class="asb-time num" id="asb-time">14:32</div>
         <div class="asb-right">
           <span id="asb-src">腾讯</span>
-          <svg class="asb-ico" viewBox="0 0 24 24" aria-label="WiFi 已连接" role="img"><path d="M4 9.5a12 12 0 0 1 16 0M7 13a8 8 0 0 1 10 0M10 16.5a4 4 0 0 1 4 0"/><circle class="fill" cx="12" cy="19.5" r="1.3"/></svg>
-          <svg class="asb-ico" viewBox="0 0 28 24" aria-label="电量 78%" role="img"><rect x="2" y="7" width="20" height="10" rx="2.5"/><rect class="fill" x="4" y="9" width="13.5" height="6" rx="1"/><rect class="fill" x="23.5" y="10" width="2" height="4" rx="1"/></svg>
+          <svg class="asb-ico" id="asb-wifi" viewBox="0 0 24 24" aria-label="WiFi 已连接" role="img"><path d="M4 9.5a12 12 0 0 1 16 0M7 13a8 8 0 0 1 10 0M10 16.5a4 4 0 0 1 4 0"/><circle class="fill" cx="12" cy="19.5" r="1.3"/><path class="asb-wifi-slash" d="m3 3 18 18"/></svg>
+          <span class="asb-battery" role="img" aria-label="演示电量 78%" title="演示电量 78%"><svg class="asb-ico" viewBox="0 0 28 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="2.5"/><rect class="fill" x="4" y="9" width="13.5" height="6" rx="1"/><rect class="fill" x="23.5" y="10" width="2" height="4" rx="1"/></svg><span class="asb-battery-reading">78%</span></span>
         </div>
       </header>
 
+      <header class="asb-board-header" id="asb-board-header" hidden>
+        <button type="button" class="board-back" data-act="settings-back" hidden>‹ 返回</button>
+        <h2 id="asb-board-title"></h2><span class="board-status" id="asb-board-status"></span>
+      </header>
       <main class="asb-pages" id="asb-pages">
         <div class="asb-track" id="asb-track">
           <section class="asb-page" data-page="clock" data-od-id="page-clock" aria-label="时钟页">
             <div class="asb-clock">
-              <div class="t num" id="asb-clock-t">14:32</div>
-              <div class="d" id="asb-clock-d">12月1日 周二</div>
-              <div class="s" id="asb-clock-s">盘中 · 15:00 收盘</div>
-              <div class="idx" id="asb-clock-idx"></div>
+              <div class="asb-clock-face">
+                <time class="asb-clock-time" id="asb-clock-t">--:--</time>
+                <div class="asb-clock-calendar"><span id="asb-clock-d">12月3日</span><span class="asb-clock-week" id="asb-clock-week">星期四</span></div>
+              </div>
+              <section class="asb-clock-panel" aria-labelledby="asb-index-title">
+                <header><h2 id="asb-index-title">三大指数</h2><span class="asb-clock-stamp" id="asb-quote-stamp">等待行情</span></header>
+                <div class="asb-clock-quotes" id="asb-clock-idx"></div>
+              </section>
             </div>
           </section>
 
           <section class="asb-page" data-page="market" data-od-id="page-market" aria-label="大盘页">
-            <div class="asb-tiles" id="asb-tiles"></div>
-            <div class="asb-card" id="asb-mk-card"></div>
-            <div class="asb-breadth">
-              <div>上涨<strong class="up num" id="asb-br-up">3118</strong></div>
-              <div>平盘<strong class="flat num" id="asb-br-flat">214</strong></div>
-              <div>下跌<strong class="down num" id="asb-br-down">2210</strong></div>
+            <div class="asb-market-body" id="asb-market-body">
+              <section id="asb-index-page" aria-label="指数行情">
+                <div class="asb-index-grid" id="asb-tiles"></div>
+                <div class="asb-market-chart" id="asb-mk-card"></div>
+                <button type="button" class="asb-sample" id="asb-sample" data-go="2"></button>
+              </section>
+              <section id="asb-heat-page" aria-label="板块热力" hidden>
+                <div class="heat-head"><strong>成交额前九</strong><span id="asb-heat-stamp"></span></div>
+                <div class="heat-grid" id="asb-heat-grid"></div>
+                <div class="heat-message" id="asb-heat-message" role="status" hidden></div>
+                <div class="heat-info" id="asb-heat-info" aria-live="polite"></div>
+              </section>
             </div>
-            <div class="asb-bar" role="img" aria-label="全市场上涨、平盘、下跌家数比例"><span class="up-bg" id="asb-bar-up" style="width:56%"></span><span id="asb-bar-flat" style="width:4%;background:var(--asb-flat-bg)"></span><span class="down-bg" id="asb-bar-down" style="width:40%"></span></div>
-            <div class="asb-kv"><span class="k">两市成交</span><span class="v num" id="asb-turnover">1.90 万亿</span></div>
           </section>
 
           <section class="asb-page" data-page="watchlist" data-od-id="page-watchlist" aria-label="自选页">
@@ -287,46 +382,25 @@
             <div class="asb-list" id="asb-wl"></div>
           </section>
 
-          <section class="asb-page" data-page="portfolio" data-od-id="page-portfolio" aria-label="持仓页">
-            <div class="asb-h"><h2>持仓</h2><button type="button" class="asb-chip" id="asb-pf-edit" aria-label="在手机配置页编辑持仓">编辑</button></div>
-            <div class="asb-total">
-              <div class="k">总市值</div>
-              <div class="v num" id="asb-pf-total">—</div>
-              <div class="c num" id="asb-pf-today"></div>
-            </div>
-            <div class="asb-list" id="asb-pf"></div>
-          </section>
-
           <section class="asb-page" data-page="settings" data-od-id="page-settings" aria-label="设置页">
-            <div class="asb-h"><h2>设置</h2></div>
-            <div class="asb-orient">
-              <label>方向模式<select id="asb-mode" aria-describedby="asb-mode-help"></select></label>
-              <p id="asb-mode-help"></p>
-              <label id="asb-lock-row">固定键边<select id="asb-lock"></select></label>
-              <button type="button" class="confirm" id="asb-confirm" hidden>确认固定方向（10 秒后还原）</button>
-              <div id="asb-bindings" hidden></div>
-              <div class="asb-key-guide" aria-label="实体按键位置和功能"><span>IO18 翻页</span><span>PWR 亮灭</span><span>BOOT 返回</span></div>
-            </div>
-            <div class="asb-set" id="asb-set"></div>
+            <div class="asb-settings" id="asb-set"></div>
           </section>
         </div>
       </main>
 
-      <nav class="asb-dots" id="asb-dots" aria-label="顶层页面"></nav>
+      <div class="market-position" id="asb-market-position" aria-hidden="true" hidden><i></i><i></i></div>
+      <nav class="asb-nav" id="asb-nav" aria-label="顶层页面"></nav>
 
       <section class="asb-detail" id="asb-detail" data-od-id="detail" aria-label="个股详情" hidden></section>
 
       <footer class="asb-keybar" id="asb-keybar" aria-label="按键功能提示">
-        <span data-k="io18">翻页</span><span data-k="pwr">亮灭</span><span data-k="boot" class="is-off">返回</span>
+        <span data-k="boot" class="is-off">BOOT 返回</span><span data-k="pwr">PWR 息屏</span><span data-k="io18">KEY 翻页</span>
       </footer>
 
-      <div class="asb-off" id="asb-off" hidden role="button" tabindex="0" aria-label="屏幕已熄灭，按电源键或轻点屏幕点亮">
-        <div class="t num" id="asb-off-t">14:32</div>
-        <div class="s">轻点或按 PWR 点亮</div>
-      </div>
+      <div class="asb-off" id="asb-off" aria-hidden="true" hidden></div>
     </div>
   </div>
-  <div class="asb-legend"><span>演示数据，非实时行情</span><span>480 × 480 · 圆角 64</span></div>
+  <div class="asb-legend"><span>演示行情 · 12月1日分时回放</span><span>电量为演示值</span></div>
 </div></div>
 
 <div class="asb-tools" role="group" aria-label="原型模拟器">
@@ -339,16 +413,24 @@
     <button type="button" data-asb-state="loading" aria-pressed="false">加载中</button>
     <button type="button" data-asb-state="error" aria-pressed="false">数据源异常</button>
     <button type="button" data-asb-state="empty" aria-pressed="false">空自选</button>
+    <button type="button" data-asb-state="noheat" aria-pressed="false">热力无缓存</button>
   </div>
-  <p class="hint"><kbd>←</kbd><kbd>→</kbd> 切页 · <kbd>Enter</kbd> 进详情 · <kbd>Esc</kbd> 返回 · <kbd>K</kbd> IO18 · <kbd>B</kbd> BOOT · <kbd>P</kbd> 电源 · 长按图表拖动查值</p>
+  <p class="hint"><kbd>←</kbd><kbd>→</kbd> 切页 · <kbd>↑</kbd><kbd>↓</kbd> 大盘上下翻屏 · <kbd>Enter</kbd> 进详情 · <kbd>Esc</kbd> 返回 · <kbd>B</kbd> BOOT 返回 · <kbd>P</kbd> PWR 息屏／唤醒 · <kbd>K</kbd> KEY 翻页／切周期 · 长按图表拖动查值</p>
 </div>
 
+<script src="./board-design.js"></script>
 <script>
 (function () {
   var root = document.getElementById('asb-root');
   if (!root) return;
   var $ = function (s, el) { return (el || root).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || root).querySelectorAll(s)); };
+  var design = window.BOARD_DESIGN;
+  Object.entries(design.dim).forEach(function (entry) { root.style.setProperty('--board-' + entry[0], entry[1] + 'px'); });
+  Object.entries(design.color).forEach(function (entry) { root.style.setProperty('--board-' + entry[0], entry[1]); });
+  var h = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  document.documentElement.classList.toggle('embed-screen', h.embed === 'screen');
+  window.addEventListener('hashchange', function () { location.reload(); });
   var NS = 'http://www.w3.org/2000/svg';
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -366,9 +448,9 @@
 
   /* ---------- 演示数据（部分取自 2026-12-01 收盘行情，其余为构造值） ---------- */
   var IDX = [
-    { sym: 'SH000001', name: '上证指数', short: '上证', code: '000001', last: 3653.22, prev: 3674.49, open: 3644.20, breadth: [1932, 1336], amount: 8872.96, index: true },
-    { sym: 'SZ399001', name: '深证成指', short: '深成', code: '399001', last: 11034.14, prev: 11153.74, open: 11001.46, breadth: [1486, 874], amount: 10122.68, index: true },
-    { sym: 'SZ399006', name: '创业板指', short: '创业板', code: '399006', last: 2422.30, prev: 2412.10, open: 2405.62, breadth: [700, 1000], amount: 0, index: true }
+    { sym: 'SH000001', name: '上证指数', short: '上证', code: '000001', last: 3653.22, prev: 3674.49, open: 3644.20, amount: 8872.96, index: true },
+    { sym: 'SZ399001', name: '深证成指', short: '深成', code: '399001', last: 11034.14, prev: 11153.74, open: 11001.46, amount: 10122.68, index: true },
+    { sym: 'SZ399006', name: '创业板指', short: '创业板', code: '399006', last: 2422.30, prev: 2412.10, open: 2405.62, amount: null, index: true }
   ];
   var STOCKS = [
     { sym: 'SH600519', name: '贵州茅台', code: '600519', last: 1481.06, prev: 1465.50, open: 1464.33, vol: '3.86万手', amt: '56.80亿', turn: '0.31%', pe: '22.53',
@@ -382,12 +464,19 @@
     { sym: 'SH600036', name: '招商银行', code: '600036', last: 42.18, prev: 42.66 },
     { sym: 'SZ002230', name: '科大讯飞', code: '002230', last: 58.42, prev: 59.60 }
   ];
-  var POS = [
-    { sym: 'SH600519', qty: 100, cost: 1452.30 },
-    { sym: 'SZ300750', qty: 500, cost: 255.00 },
-    { sym: 'SH510300', qty: 10000, cost: 4.102 }
-  ];
-  var BREADTH = { up: 3118, flat: 214, down: 2210 };
+  // 行业板块快照演示，成交额单位为亿元；保留素材源时用于缓存及重试。
+  var HEAT_SAMPLE = { source: '东财', stamp: '12-01 15:00', rows: [
+    { code: 'BK1201', name: '电子', change: 2.36, amount: 2213.40 },
+    { code: 'BK1036', name: '半导体', change: 3.18, amount: 1568.20 },
+    { code: 'BK1207', name: '计算机', change: 1.07, amount: 1184.60 },
+    { code: 'BK1205', name: '机械设备', change: -0.64, amount: 864.20 },
+    { code: 'BK1215', name: '通信', change: 1.85, amount: 837.10 },
+    { code: 'BK0448', name: '通信设备', change: -1.72, amount: 743.40 },
+    { code: 'BK1206', name: '基础化工', change: -0.21, amount: 664.60 },
+    { code: 'BK0459', name: '元件', change: 0, amount: 616.30 },
+    { code: 'BK0733', name: '软件开发', change: -3.08, amount: 569.70 }
+  ] };
+  var shAnchors = [3644.20,3654.60,3649.18,3660.24,3652.10,3658.18,3646.10,3649.74,3633.30,3644.96,3640.06,3658.22,3653.22];
   var bySym = {};
   IDX.concat(STOCKS).forEach(function (o) { bySym[o.sym] = o; });
   IDX.forEach(function (o) { o.dec = 2; });
@@ -425,25 +514,36 @@
     return (n < 0 ? '-' : '') + parts.join('.');
   }
   function sgn(n, d, suf) { return (n >= 0 ? '+' : '') + fmt(n, d) + (suf || ''); }
-  function wanYi(v) { return v >= 10000 ? (v / 10000).toFixed(2) + ' 万亿' : fm(v, 0) + ' 亿'; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function svgEl(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
   function text(parent, x, y, str, anchor, fill) { var t = svgEl('text', { x: x, y: y, 'text-anchor': anchor || 'start' }, parent); if (fill) t.style.fill = fill; t.textContent = str; return t; }
 
   /* ---------- 序列生成 ---------- */
-  var N = 241;
+  var N = 241, DEMO_DAY = '12-01';
+  var quoteIndex = N - 1, quoteSource = '腾讯';
+  function minuteAt(i) {
+    var minute = 570 + i + (i > 120 ? 90 : 0);
+    return ('0' + Math.floor(minute / 60)).slice(-2) + ':' + ('0' + minute % 60).slice(-2);
+  }
+  function quoteStamp() { return DEMO_DAY + ' ' + minuteAt(quoteIndex); }
   function intraday(o) {
     var r = rng(seedOf(o.sym) ^ 0x5bd1), raw = [], vols = [], i, v = o.open, sig = o.prev * 0.0007;
     for (i = 0; i < N; i++) { raw.push(v); v += (r() - 0.5) * 2 * sig * (i < 20 || i > 215 ? 1.6 : 1); }
     var drift = o.last - raw[N - 1];
-    var prices = raw.map(function (p, j) { return p + drift * j / (N - 1); });
+    var prices = raw.map(function (p, j) {
+      if (o !== IDX[0]) return p + drift * j / (N - 1);
+      var k = Math.floor(j / 20), next = Math.min(k + 1, shAnchors.length - 1);
+      return shAnchors[k] + (shAnchors[next] - shAnchors[k]) * (j % 20) / 20;
+    });
+    o.series = prices;
+    o.iHigh = Math.max.apply(null, prices); o.iLow = Math.min.apply(null, prices);
+    if (o.index) return;
     for (i = 0; i < N; i++) { var edge = (i < 25 ? 2.2 - i * 0.05 : i > 200 ? 1 + (i - 200) * 0.06 : 1); vols.push(Math.round((0.4 + r() * 0.9) * edge * 100)); }
     var avg = [], cp = 0, cv = 0;
     for (i = 0; i < N; i++) { cp += prices[i] * vols[i]; cv += vols[i]; avg.push(cp / cv); }
-    o.series = prices; o.avg = avg; o.vols = vols;
-    o.iHigh = Math.max.apply(null, prices.concat([o.prev])); o.iLow = Math.min.apply(null, prices.concat([o.prev]));
-    return o;
+    o.avg = avg; o.vols = vols;
   }
+  IDX.concat(STOCKS).forEach(intraday);
   function candles(o, stepDays) {
     var r = rng(seedOf(o.sym) ^ (0x9e37 + stepDays)), out = [], i, n = 60, closes = [], v = o.prev * 0.93, sig = o.prev * 0.014 * Math.sqrt(stepDays);
     for (i = 0; i < n; i++) { closes.push(v); v += (r() - 0.45) * 2 * sig; }
@@ -471,7 +571,41 @@
 
   /* ---------- 图表 ---------- */
   var gid = 0;
+  function indexChart(svg, o, marketPlot) {
+    var w = marketPlot ? design.dim.chartPlotW : 424, h = marketPlot ? design.dim.chartPlotH : 132;
+    var plotW = marketPlot ? w : w - 61, plotH = marketPlot ? h : h - 22;
+    var end = quoteIndex == null ? 0 : quoteIndex, prices = o.series.slice(0, end + 1);
+    var low = Math.min(o.prev, ...prices), high = Math.max(o.prev, ...prices);
+    if (low === high) { low -= 1; high += 1; }
+    function x(i) { return i * (plotW - 1) / (N - 1); }
+    function y(v) { return plotH - 3 - (v - low) / (high - low) * (plotH - 5); }
+    svg.replaceChildren(); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    [2, Math.floor((plotH - 1) / 2), plotH - 3].forEach(function (row) {
+      svgEl('line', { x1: 0, y1: row, x2: plotW - 1, y2: row, class: 'grid' }, svg);
+    });
+    svgEl('line', { x1: 0, y1: y(o.prev), x2: plotW - 1, y2: y(o.prev), stroke: 'var(--board-muted)', 'stroke-dasharray': '4 4' }, svg);
+    var path = prices.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(v).toFixed(2); }).join('');
+    if (marketPlot && end > 0) {
+      var id = 'asb-index-fill-' + (++gid), defs = svgEl('defs', {}, svg);
+      var gradient = svgEl('linearGradient', { id: id, x1: '0%', y1: '0%', x2: '0%', y2: '100%' }, defs);
+      svgEl('stop', { offset: 0, 'stop-color': design.color.cyan, 'stop-opacity': .15 }, gradient);
+      svgEl('stop', { offset: 1, 'stop-color': design.color.cyan, 'stop-opacity': .025 }, gradient);
+      svgEl('path', { d: path + 'L' + x(end) + ' ' + (plotH - 1) + 'L0 ' + (plotH - 1) + 'Z', fill: 'url(#' + id + ')' }, svg);
+    }
+    svgEl('path', { d: path, fill: 'none', stroke: 'var(--board-cyan)', 'stroke-width': marketPlot ? 1.25 : 1.6, 'stroke-linejoin': 'round' }, svg);
+    if (!end) svgEl('circle', { cx: 0, cy: y(prices[0]), r: 2, fill: 'var(--board-cyan)' }, svg);
+    if (!marketPlot) {
+      text(svg, plotW + 6, 13, fmt(high)); text(svg, plotW + 6, plotH - 2, fmt(low));
+      text(svg, 0, h - 3, '09:30'); text(svg, plotW / 2, h - 3, '11:30/13:00', 'middle'); text(svg, plotW, h - 3, '15:00', 'end');
+    }
+    svg.sampleAt = function (px) {
+      var i = Math.max(0, Math.min(end, Math.round(px / (plotW - 1) * (N - 1))));
+      return { x: x(i), y: y(prices[i]), label: minuteAt(i) + '　点位 ' + fmt(prices[i]) };
+    };
+    svg.setAttribute('aria-label', o.name + '演示分时，昨收 ' + fmt(o.prev) + '，行情时间 ' + quoteStamp());
+  }
   function lineChart(svg, o, H, W) {
+    if (o.index) { indexChart(svg, o, false); return; }
     W = W || 424; H = H || 140;
     var pr = 60, pt = 10, pb = 18, pw = W - pr - 4, ph = H - pt - pb, vh = Math.round(ph * 0.24), pph = ph - vh - 4, d = o.dec || 2;
     var s = o.series, mx = o.iHigh, mn = o.iLow, pad = (mx - mn) * 0.1 || 1; mx += pad; mn -= pad;
@@ -500,8 +634,7 @@
     text(svg, 0, H - 3, '09:30'); text(svg, pw / 2, H - 3, '11:30 / 13:00', 'middle'); text(svg, pw, H - 3, '15:00', 'end');
     if (svg.id === 'asb-d-chart') svg.sampleAt = function (x) {
       var i = Math.max(0, Math.min(N - 1, Math.round(x / pw * (N - 1))));
-      var minute = 570 + i + (i > 120 ? 90 : 0);
-      return { x: X(i), y: Y(s[i]), label: Math.floor(minute / 60) + ':' + ('0' + minute % 60).slice(-2) + '　' + fmt(s[i], d) };
+      return { x: X(i), y: Y(s[i]), label: minuteAt(i) + '　' + fmt(s[i], d) };
     };
     svg.setAttribute('aria-label', o.name + '分时走势：最高 ' + fmt(o.iHigh, d) + '，最低 ' + fmt(o.iLow, d) + '，昨收 ' + fmt(o.prev, d) + '（演示数据）');
   }
@@ -537,60 +670,165 @@
   }
 
   /* ---------- 状态 ---------- */
-  var PAGES = ['clock', 'market', 'watchlist', 'portfolio', 'settings'], HOME = 1;
+  var PAGES = ['clock', 'market', 'watchlist', 'settings'], PAGES_CN = ['时钟', '大盘', '自选', '设置'], HOME = 1;
   var PERIODS = ['分时', '日K', '周K', '月K'];
-  var S = { index: HOME, detail: null, period: '分时', state: 'normal', off: false, sortDesc: true, pin: false, star: {}, tick: true, swiped: false };
+  var S = { index: HOME, detail: null, period: '分时', state: h.st || 'normal', off: false, watchOrder: null,
+    pin: !!h.st, star: {}, tick: h.t !== '0', swiped: false, sub: h.p === 'market' && h.sub === 'heat' ? 'heat' : 'index', menu: null };
+  var heatCache = S.state === 'loading' || S.state === 'noheat' ? null : HEAT_SAMPLE;
+  var heatSelection = null, heatRetryTimer, heatTimer, indicatorTimer;
+  var settingsScroll = 0, touchTarget = 0, setupAP = false, savedTimer;
+  var lanAddress = h.t === '0' ? '10.0.0.7' : '192.168.1.23';
+  var prefs = { source: '自动切换', refresh: 5, color: '红涨绿跌', bright: 65, sleep: 120, dim: false, sort: '手动顺序' };
+  if (S.state === 'loading') quoteIndex = null;
   var VIEWS = {};
   PAGES.forEach(function (p) { VIEWS[p] = $('.asb-page[data-page="' + p + '"]', root); });
-  var track = $('#asb-track'), detail = $('#asb-detail'), screen = $('#asb-screen'), keybar = $('#asb-keybar'), dots = $('#asb-dots'), off = $('#asb-off');
-  var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  function hhmm(d) { return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  var track = $('#asb-track'), detail = $('#asb-detail'), screen = $('#asb-screen'), keybar = $('#asb-keybar'), nav = $('#asb-nav'), off = $('#asb-off');
+  var marketBody = $('#asb-market-body'), indicator = $('#asb-market-position'), settingsBox = $('#asb-set');
+  function snapshotSource() { return prefs.source === '自动切换' ? '腾讯' : prefs.source; }
+  function marketActive() { return PAGES[S.index] === 'market' && !S.detail && !S.off; }
+  function heatActive() { return marketActive() && S.sub === 'heat' && document.visibilityState !== 'hidden'; }
   function mktState(d) {
-    var m = d.getHours() * 60 + d.getMinutes(), dow = d.getDay(), t, hint = '';
-    if (dow === 0 || dow === 6) t = '周末休市';
-    else if (m < 555) t = '未开盘';
-    else if (m < 580) t = '集合竞价';
-    else if (m < 690) { t = '早盘'; hint = '11:30 午休'; }
-    else if (m < 780) { t = '午间休市'; hint = '13:00 开盘'; }
-    else if (m < 897) { t = '盘中'; hint = '15:00 收盘'; }
-    else if (m < 900) t = '收盘竞价';
-    else { t = '已收盘'; hint = '明日 09:30 开盘'; }
-    return { label: t, live: hint !== '' || t === '集合竞价' || t === '收盘竞价', hint: hint };
+    var m = d.getUTCHours() * 60 + d.getUTCMinutes(), dow = d.getUTCDay();
+    if (dow === 0 || dow === 6) return '休市';
+    if (m < 555) return '开市前';
+    if (m < 565) return '开盘集合竞价';
+    if (m < 570) return '等待连续竞价';
+    if (m < 690) return '连续竞价';
+    if (m < 780) return '午间休市';
+    if (m < 897) return '连续竞价';
+    if (m < 900) return '收盘集合竞价';
+    return m < 930 ? '竞价收盘' : '已收盘';
+  }
+  function canReplay() {
+    return S.tick && !S.off && S.state === 'normal' && navigator.onLine !== false && document.visibilityState !== 'hidden';
+  }
+  function renderQuoteStatus() {
+    var offline = navigator.onLine === false, error = S.state === 'error';
+    var src = error || quoteIndex == null ? snapshotSource() : quoteSource;
+    $('#asb-src').textContent = src + (offline ? ' · 离线' : error ? ' · 超时' : '');
+    $('.asb-status').classList.toggle('is-offline', offline);
+    $('#asb-wifi').setAttribute('aria-label', offline ? 'WiFi 离线' : 'WiFi 已连接');
+    var snapshot = !canReplay() || quoteIndex === N - 1;
+    $('#asb-quote-stamp').textContent = quoteIndex == null ? '暂无报价' : '行情 ' + quoteStamp() + (snapshot ? ' · 快照' : ' · 回放');
   }
 
   /* ---------- 渲染 ---------- */
   function renderStatus() {
-    var d = new Date(), ms = mktState(d), t = hhmm(d), st = $('.asb-status');
-    $('#asb-time').textContent = t; $('#asb-off-t').textContent = t;
-    $('#asb-mkt-text').textContent = S.state === 'error' ? '源异常' : ms.label;
-    st.classList.toggle('is-closed', !ms.live); st.classList.toggle('is-error', S.state === 'error');
+    var d = new Date(h.t === '0' ? Date.UTC(2026, 11, 2, 10) : Date.now() + 8 * 3600000); // UTC 字段表示北京时间。
+    var t = d.toISOString().slice(11, 16), stage = mktState(d), st = $('.asb-status');
+    var page = PAGES[S.index], clockPage = page === 'clock' && !S.detail;
+    var boardHeader = $('#asb-board-header'), boardPage = !S.detail && (page === 'market' || page === 'settings');
+    screen.classList.toggle('is-clock', clockPage);
+    screen.classList.toggle('has-menu', !!S.menu);
+    boardHeader.hidden = !boardPage; st.hidden = boardPage;
+    indicator.hidden = !marketActive(); nav.hidden = !!S.menu || !!S.detail;
+    if (boardPage) {
+      var heat = page === 'market' && S.sub === 'heat';
+      boardHeader.dataset.page = heat ? 'heat' : page;
+      $('.board-back', boardHeader).hidden = !S.menu;
+      $('#asb-board-title').textContent = page === 'settings' ? menuTitle() : heat ? '板块热力' : '指数行情';
+      var status = navigator.onLine === false ? '离线' : S.state === 'error' ? '源异常' : quoteSource;
+      $('#asb-board-status').textContent = page === 'settings' ? (savedTimer ? '已保存' : status + '  ' + t) :
+        heat ? (navigator.onLine === false ? '离线' : stage) : stage + ' · ' + status;
+    }
+    $('#asb-time').textContent = t;
+    $('#asb-mkt-text').textContent = !clockPage && S.state === 'error' ? '源异常' : stage;
+    st.classList.toggle('is-closed', !['开盘集合竞价', '连续竞价', '收盘集合竞价'].includes(stage));
+    st.classList.toggle('is-error', S.state === 'error');
     $('#asb-clock-t').textContent = t;
-    $('#asb-clock-d').textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK[d.getDay()];
-    $('#asb-clock-s').textContent = ms.hint ? ms.label + ' · ' + ms.hint : ms.label;
-    $('#asb-clock-s').className = 's ' + (ms.live ? '' : 'flat');
+    $('#asb-clock-d').textContent = (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日';
+    $('#asb-clock-week').textContent = '星期' + '日一二三四五六'[d.getUTCDay()];
+    renderQuoteStatus();
   }
   function renderClockIdx() {
     $('#asb-clock-idx').innerHTML = IDX.map(function (o) {
-      return '<div><span class="n">' + o.short + '</span><span class="v num" data-f="px-' + o.sym + '">' + fmt(o.last) + '</span><span class="c num ' + cls(o) + '" data-f="ch-' + o.sym + '">' + sgn(pct(o), 2, '%') + '</span></div>';
+      var hasPrice = quoteIndex != null && Number.isFinite(o.last);
+      var hasChange = hasPrice && Number.isFinite(o.prev) && o.prev > 0;
+      return '<div><span class="n">' + o.name + '</span><span class="v num" data-f="px-' + o.sym + '">' + (hasPrice ? fmt(o.last) : '—') + '</span><span class="c num ' + (hasChange ? cls(o) : 'flat') + '" data-f="ch-' + o.sym + '">' + (hasChange ? sgn(pct(o), 2, '%') : '—') + '</span></div>';
     }).join('');
   }
-  function renderMarket() {
-    var loading = S.state === 'loading', tiles = $('#asb-tiles'), card = $('#asb-mk-card'), o = IDX[0];
-    if (loading) {
-      tiles.innerHTML = IDX.map(function (x) { return '<div class="asb-tile" aria-hidden="true"><span class="n">' + x.short + '</span><span class="v num sk-t">0000.00</span><span class="c num sk-t">-0.00%</span></div>'; }).join('');
-      card.innerHTML = '<div class="asb-card-h"><strong>上证指数</strong><span>分时</span></div><div class="sk-b" style="height:124px"></div>';
-    } else {
-      tiles.innerHTML = IDX.map(function (x) {
-        return '<button type="button" class="asb-tile" data-sym="' + x.sym + '" aria-label="' + x.name + ' ' + fmt(x.last) + '，' + sgn(pct(x), 2, '%') + '，查看详情"><span class="n">' + x.short + '</span><span class="v num" data-f="px-' + x.sym + '">' + fmt(x.last) + '</span><span class="c num ' + cls(x) + '" data-f="ch-' + x.sym + '">' + sgn(pct(x), 2, '%') + '</span></button>';
-      }).join('');
-      card.innerHTML = '<div class="asb-card-h"><strong>上证指数</strong><span>分时 · ' + hhmm(new Date()) + '</span></div><svg class="asb-chart" id="asb-mk-chart" viewBox="0 0 400 124" role="img"></svg>';
-      lineChart($('#asb-mk-chart'), intraday(o), 124, 400);
+  STOCKS.forEach(function (o) { S.star[o.sym] = true; });
+  function watchMembers() { return S.state === 'empty' ? [] : STOCKS.concat(IDX).filter(function (o) { return S.star[o.sym]; }); }
+  function renderSample() {
+    var rows = quoteIndex == null || S.state === 'loading' ? [] : watchMembers().filter(function (o) {
+      return Number.isFinite(o.last) && o.last > 0 && Number.isFinite(o.prev) && o.prev > 0;
+    });
+    var counts = { up: 0, flat: 0, down: 0 };
+    rows.forEach(function (o) { counts[cls(o)]++; });
+    var kinds = Object.keys(counts), labels = ['涨', '平', '跌'];
+    var date = rows.length ? DEMO_DAY + ' · ' + rows.length + '只有效' : '0只有效';
+    $('#asb-sample').innerHTML = '<span class="sample-head"><span>自选涨跌</span><span class="date">' + date + '</span></span><span class="sample-counts">' +
+      kinds.map(function (k, i) { return '<span class="' + k + '">' + labels[i] + counts[k] + '</span>'; }).join('') +
+      '<span class="sample-bar" aria-hidden="true">' + kinds.map(function (k) { return '<i style="width:' + (rows.length ? counts[k] * 100 / rows.length : 0) + '%"></i>'; }).join('') + '</span></span>';
+  }
+  function renderIndex() {
+    var have = quoteIndex != null && S.state !== 'loading', card = $('#asb-mk-card');
+    $('#asb-tiles').innerHTML = IDX.map(function (o) {
+      var price = have ? fmt(o.last) : '—', change = have ? sgn(pct(o), 2, '%') : '—';
+      return '<button type="button" class="asb-tile" data-sym="' + o.sym + '" aria-label="' + o.name + ' ' + price + '，' + change + '，查看详情"><span class="n">' + o.name + '</span><span class="v num">' + price + '</span><span class="c num ' + (have ? cls(o) : 'flat') + '">' + change + '</span><span class="stamp">' + (have ? quoteStamp() : '暂无报价') + '</span></button>';
+    }).join('');
+    card.innerHTML = '<div class="chart-head"><strong>上证分时</strong><span>2026-12-01</span></div>' + (have ?
+      '<svg class="asb-chart" id="asb-mk-chart" role="img"></svg><div class="chart-axis"><span>09:30</span><span>11:30/13:00</span><span>15:00</span></div><div class="chart-note"><span>昨收虚线 ' + fmt(IDX[0].prev) + '</span></div>' :
+      '<div class="chart-note">' + (S.state === 'loading' ? '正在加载分时' : '分时暂缺') + '</div>');
+    if (have) indexChart($('#asb-mk-chart'), IDX[0], true);
+    renderSample();
+  }
+  function sortedHeatRows() {
+    return heatCache ? heatCache.rows.slice().sort(function (a, b) { return b.amount - a.amount; }).slice(0, 9) : [];
+  }
+  function renderHeat() {
+    var rows = sortedHeatRows(), have = rows.length > 0, loading = !!heatRetryTimer || S.state === 'loading';
+    var offline = navigator.onLine === false, failed = S.state === 'error' || offline;
+    var grid = $('#asb-heat-grid'), message = $('#asb-heat-message'), info = $('#asb-heat-info');
+    $('#asb-heat-stamp').textContent = have ? heatCache.source + (failed ? '快照 ' : ' ') + heatCache.stamp : '东方财富';
+    grid.hidden = !have; message.hidden = have; info.hidden = !have;
+    if (!have) {
+      grid.replaceChildren(); info.textContent = ''; heatSelection = null;
+      message.innerHTML = loading && !offline ? '<strong>正在加载板块行情</strong>' : '<strong>板块行情暂缺</strong><button type="button" data-act="heat-retry">重新获取</button>';
+      return;
     }
-    var tot = BREADTH.up + BREADTH.flat + BREADTH.down;
-    $('#asb-br-up').textContent = loading ? '0000' : BREADTH.up; $('#asb-br-flat').textContent = loading ? '000' : BREADTH.flat; $('#asb-br-down').textContent = loading ? '0000' : BREADTH.down;
-    [BREADTH.up, BREADTH.flat, BREADTH.down].forEach(function (v, i) { $('#asb-bar-' + ['up', 'flat', 'down'][i]).style.width = (v / tot * 100).toFixed(1) + '%'; });
-    $('#asb-turnover').textContent = loading ? '— —' : wanYi(IDX[0].amount + IDX[1].amount);
-    $$('#asb-br-up,#asb-br-flat,#asb-br-down,#asb-turnover').forEach(function (n) { n.classList.toggle('sk-t', loading); if (loading) n.setAttribute('aria-hidden', 'true'); else n.removeAttribute('aria-hidden'); });
+    var redUp = prefs.color === '红涨绿跌';
+    grid.innerHTML = Array.from({ length: 9 }, function (_, i) {
+      var row = rows[i], key = row && (row.code || row.name), valid = !!row && Number.isFinite(row.change);
+      return '<button type="button" class="heat-tile" ' + (row ? 'data-sector="' + esc(key) + '" aria-pressed="' + (heatSelection === key) + '"' : 'disabled') +
+        ' style="background:' + design.heat.pick(row && row.change, valid, redUp) + '"><span class="name">' + (row ? esc(row.name) : '—') + '</span><span class="change">' + (valid ? sgn(row.change, 2, '%') : '—') + '</span></button>';
+    }).join('');
+    var selected = rows.find(function (row) { return (row.code || row.name) === heatSelection; });
+    info.classList.toggle('selected', !!selected);
+    info.textContent = selected ? selected.name + ' · ' + fmt(selected.amount) + '亿' : '按成交额排列 · 色深表示涨跌幅度';
+  }
+  function renderMarket() {
+    var heat = S.sub === 'heat';
+    $('#asb-index-page').hidden = heat; $('#asb-heat-page').hidden = !heat;
+    Array.from(indicator.children).forEach(function (dot, i) { dot.classList.toggle('current', i === Number(heat)); });
+    if (heat) renderHeat(); else renderIndex();
+  }
+  function syncHeatRefresh() {
+    clearInterval(heatTimer); clearTimeout(heatRetryTimer); heatRetryTimer = null;
+    if (heatActive() && S.tick && (S.state === 'normal' || S.state === 'empty') && navigator.onLine !== false) {
+      heatTimer = setInterval(function () {
+        if (!heatActive() || pd || navigator.onLine === false) return;
+        heatCache = HEAT_SAMPLE; renderHeat(); // 再次读取同一个演示快照，其源时间保持不变。
+      }, 60000);
+    }
+  }
+  function changeMarketPage(direction) {
+    var next = direction > 0 ? 'heat' : 'index';
+    if (!marketActive() || S.sub === next) return;
+    S.sub = next; heatSelection = null;
+    clearTimeout(indicatorTimer); indicator.classList.add('is-bright');
+    indicatorTimer = setTimeout(function () { indicator.classList.remove('is-bright'); }, 400);
+    renderMarket(); renderStatus(); renderKeybar(); syncHeatRefresh();
+  }
+  function retryHeat() {
+    if (!heatActive() || heatRetryTimer) return;
+    heatRetryTimer = setTimeout(function () {
+      heatRetryTimer = null;
+      if (!heatActive()) return;
+      if (navigator.onLine !== false) { heatCache = HEAT_SAMPLE; setState('normal'); }
+      else renderHeat();
+    }, 750);
+    renderHeat();
   }
   function rowHTML(o, sub, pnlText) {
     var tag = o.tag ? '<span class="asb-tag ' + cls(o) + '">' + o.tag + '</span>' : '';
@@ -600,39 +838,120 @@
   function skRow() { return '<div class="asb-row" aria-hidden="true"><div><div class="nm sk-t">沪深300ETF华泰柏瑞</div><div class="cd sk-t">SH 510300</div></div><div class="sk-b" style="width:84px;height:28px"></div><div><div class="px sk-t">4.159</div><div class="ch sk-t" style="margin-top:6px">-0.57%</div></div></div>'; }
   function srStatus(txt) { return '<div class="sr" role="status">' + txt + '</div>'; }
   function renderWatchlist() {
-    var box = $('#asb-wl');
+    var box = $('#asb-wl'), sort = $('#asb-sort'), order = S.watchOrder || prefs.sort;
+    sort.textContent = order === '手动顺序' ? order : order === '涨幅降序' ? '涨幅 ↓' : '涨幅 ↑';
+    sort.setAttribute('aria-label', '自选排序，当前' + order + '，点按临时切换涨幅顺序');
     if (S.state === 'loading') { box.innerHTML = srStatus('正在加载自选行情') + skRow().repeat(5); return; }
-    if (S.state === 'empty') {
+    if (!watchMembers().length) {
       box.innerHTML = '<div class="asb-msg"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg><h3>还没有自选</h3><p>手机连同一个 WiFi，浏览器打开配置页添加股票、ETF 或可转债。</p><button type="button" class="act" data-act="retry">重新加载</button></div>';
       return;
     }
-    var list = STOCKS.slice().sort(function (a, b) { return S.sortDesc ? pct(b) - pct(a) : pct(a) - pct(b); });
+    var list = watchMembers();
+    if (order !== '手动顺序') list.sort(function (a, b) { return order === '涨幅降序' ? pct(b) - pct(a) : pct(a) - pct(b); });
     box.innerHTML = list.map(function (o) { return '<button type="button" class="asb-row" data-sym="' + o.sym + '" aria-label="' + esc(o.name) + ' ' + fmt(o.last, o.dec) + '，' + sgn(pct(o), 2, '%') + '">' + rowHTML(o) + '</button>'; }).join('');
   }
-  function renderPortfolio() {
-    var box = $('#asb-pf'), tot = $('#asb-pf-total'), td = $('#asb-pf-today');
-    if (S.state === 'loading') { box.innerHTML = srStatus('正在加载持仓') + skRow().repeat(3); tot.textContent = '— — — —'; tot.classList.add('sk-t'); tot.setAttribute('aria-hidden', 'true'); td.textContent = ''; return; }
-    tot.classList.remove('sk-t'); tot.removeAttribute('aria-hidden');
-    var total = 0, today = 0;
-    var rows = POS.map(function (p) {
-      var o = bySym[p.sym], d = o.dec || 2, pr = o.last / p.cost * 100 - 100;
-      total += o.last * p.qty; today += chg(o) * p.qty;
-      return '<button type="button" class="asb-row" data-sym="' + o.sym + '" aria-label="' + esc(o.name) + '，持有 ' + p.qty + ' 股，现价 ' + fmt(o.last, d) + '">' + rowHTML(o, p.qty + ' 股 · 成本 ' + fmt(p.cost, d), '<div class="ch num ' + (pr >= 0 ? 'up' : 'down') + '">盈亏 ' + sgn(pr, 2, '%') + '</div>') + '</button>';
-    }).join('');
-    box.innerHTML = rows;
-    tot.textContent = fm(total, 2);
-    var tp = today / (total - today) * 100;
-    td.textContent = '今日 ' + (today >= 0 ? '+' : '-') + fm(today, 2) + '　' + sgn(tp, 2, '%'); td.className = 'c num ' + (today > 0 ? 'up' : today < 0 ? 'down' : 'flat');
+  var choices = {
+    mode: ['fixed', 'auto', 'edge'], edge: ['top', 'left', 'right', 'bottom'],
+    source: ['自动切换', '腾讯', '新浪'], refresh: [1, 3, 5, 10, 30], color: ['红涨绿跌', '绿涨红跌'],
+    bright: [12, 35, 65, 85, 100], sleep: [30, 60, 120, 300, 600, 0], dim: [false, true], sort: ['手动顺序', '涨幅降序']
+  };
+  var quoteTimer, sleepTimer, previewDeadline = 0;
+  function isMap(id) { return id.startsWith('map_'); }
+  function choicesFor(id) { return isMap(id) ? PAGES.slice(0, 3) : choices[id] || []; }
+  function settingVisible(id) { return id === 'edge' ? mode === 'fixed' : !isMap(id) || mode === 'edge'; }
+  function valueOfSetting(id) {
+    if (isMap(id)) return bindings[id.slice(4)];
+    if (id === 'mode') return mode;
+    if (id === 'edge') return fixedEdge;
+    if (id === 'pair') return setupAP ? '192.168.4.1' : navigator.onLine !== false ? lanAddress : '配网与管理';
+    if (id === 'test') return '';
+    return prefs[id];
   }
-  var SETTING_OPTS = [
-    ['WiFi', ['Home-2.4G 已连接']], ['自选与持仓', ['手机打开 192.168.1.23']],
-    ['行情数据源', ['腾讯 → 新浪', '新浪 → 腾讯', '东财 → 腾讯']], ['刷新间隔', ['3 秒', '5 秒', '10 秒']],
-    ['涨跌颜色', ['红涨绿跌', '绿涨红跌']], ['亮度', ['70%', '50%', '100%']], ['自动熄屏', ['60 秒', '15 秒', '常亮']], ['关于', ['A股看板 v0.1']]
-  ];
+  function optionText(id, v) {
+    if (isMap(id)) return PAGES_CN[PAGES.indexOf(v)];
+    if (id === 'mode') return modes[v];
+    if (id === 'edge') return poses[v];
+    if (id === 'bright') return v + '%';
+    if (id === 'sleep' && v === 0) return '常亮';
+    if (id === 'refresh' || id === 'sleep') return v + ' 秒';
+    if (id === 'dim') return v ? '开启' : '关闭';
+    return v;
+  }
+  function menuTitle() {
+    if (S.menu === 'confirm') return '确认方向';
+    var row = design.settings.find(function (item) { return item.id === S.menu; });
+    return row ? row.label : '设置';
+  }
   function renderSettings() {
-    $('#asb-set').innerHTML = SETTING_OPTS.map(function (s, i) {
-      return '<button type="button" data-set="' + i + '" aria-label="' + s[0] + '，当前 ' + s[1][0] + (s[1].length > 1 ? '，点击切换' : '') + '"><span>' + s[0] + '</span><span class="v">' + s[1][0] + '</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>';
+    if (S.menu) { renderMenu(); return; }
+    settingsBox.innerHTML = design.groups.map(function (g) {
+      var rows = design.settings.filter(function (s) { return s.group === g.id && settingVisible(s.id); });
+      return '<section class="set-group" style="--group-color:' + g.color + '"><h3>' + esc(g.label) + '</h3><div class="set-rows">' + rows.map(function (s) {
+        var value = optionText(s.id, valueOfSetting(s.id));
+        return '<button type="button" class="set-row" data-set="' + s.id + '"><span>' + esc(s.label) + '</span><span class="v">' + esc(value) + '</span><span class="chevron" aria-hidden="true">›</span></button>';
+      }).join('') + '</div></section>';
+    }).join('') + '<div class="settings-status"><p>网络 · ' + (setupAP ? '设备热点' : navigator.onLine === false ? '离线' : '已连接') + '</p><p>电源 · USB</p><p id="asb-guide-edge"></p><div class="asb-key-guide" aria-label="实体按键位置和功能"><span>BOOT 返回 / 长按刷新</span><span>PWR 息屏或唤醒</span><span>KEY 下一页 / 长按回大盘</span></div></div>';
+    updateKeyGuide();
+  }
+  function renderMenu() {
+    var id = S.menu;
+    if (id === 'confirm') {
+      settingsBox.innerHTML = '<div class="setting-info"><p>当前预览 · ' + poses[preview] + '</p><p class="muted" id="asb-countdown"></p><button type="button" class="option" data-act="confirm-edge">确认并锁定方向</button><button type="button" class="option" data-act="settings-back">恢复原方向</button></div>';
+      updateCountdown(); return;
+    }
+    if (id === 'pair') {
+      var connected = navigator.onLine !== false, address = setupAP ? '192.168.4.1' : connected ? lanAddress : '';
+      settingsBox.innerHTML = '<div class="setting-info"><p class="value">' + (setupAP ? '配网热点已开启' : connected ? '已联网 · 手机连接同一局域网' : '等待网络 · 可重新配网') + '</p><p>' + (setupAP ? '免密码热点 A-Board-DEMO' : '选择 2.4 GHz Wi-Fi') + '</p><p>' + (address ? 'http://' + address + '/' : '正在获取本地地址') + '</p><p class="value">配对码　' + (address ? '6824' : '—') + '</p><p class="muted">演示设备地址和配对码。实机使用屏上地址，在手机浏览器中输入配对码管理自选。</p><button type="button" class="option" data-act="setup-ap">' + (setupAP ? '关闭配网热点' : '开启配网热点') + '</button><button type="button" class="option" data-act="settings-back">返回看板</button></div>';
+      return;
+    }
+    if (id === 'test') {
+      settingsBox.innerHTML = '<div class="touch-check"><p id="asb-touch-status" role="status"></p>' + Array.from({ length: 9 }, function (_, i) {
+        var column = i % 3, row = Math.floor(i / 3);
+        return '<button type="button" data-target="' + i + '" class="' + (i === touchTarget ? 'active' : '') + '" style="left:calc(' + column * 50 + '% - ' + column * 27 + 'px);top:calc(' + row * 50 + '% - ' + row * 27 + 'px)">' + (i + 1) + '</button>';
+      }).join('') + '</div>';
+      $('#asb-touch-status').textContent = poses[panelSide()] + (touchTarget === 9 ? ' · 9/9 触点通过' : ' · 请点亮色数字 ' + (touchTarget + 1));
+      return;
+    }
+    settingsBox.innerHTML = choicesFor(id).map(function (v, i) {
+      var selected = v === valueOfSetting(id), explain = id === 'mode';
+      return '<button type="button" class="option' + (explain ? ' mode' : '') + '" data-choice="' + i + '" aria-pressed="' + selected + '"><span>' + esc(optionText(id, v)) + '</span><span class="selected-mark">' + (selected ? (explain ? '已选' : '✓') : '') + '</span>' + (explain ? '<small>' + modeHelp[v] + '</small>' : '') + '</button>';
     }).join('');
+  }
+  function openMenu(id) {
+    if (!S.menu) settingsScroll = settingsBox.scrollTop;
+    pageOnSettle = false; S.menu = id; if (id === 'test') touchTarget = 0;
+    renderSettings(); renderStatus(); renderKeybar(); settingsBox.scrollTop = 0;
+  }
+  function closeMenu() {
+    if (!S.menu) return;
+    S.menu = null; cancelPreview(); renderSettings(); renderStatus(); renderKeybar();
+    settingsBox.scrollTop = settingsScroll;
+  }
+  function saved() {
+    clearTimeout(savedTimer); savedTimer = setTimeout(function () { savedTimer = null; renderStatus(); }, 1800);
+    renderStatus();
+  }
+  function applyPreferences() {
+    root.dataset.colorMode = prefs.color === '红涨绿跌' ? 'red-up' : 'green-up';
+    root.dataset.brightness = prefs.bright + '%'; root.dataset.dimClock = String(prefs.dim);
+    root.style.setProperty('--screen-light', String(prefs.bright < 65 ? .36 + .64 * prefs.bright / 65 : 1 + (prefs.bright - 65) / 350));
+  }
+  function chooseSetting(i) {
+    var id = S.menu, options = choicesFor(id);
+    if (!settingVisible(id) || !Number.isInteger(i) || i < 0 || i >= options.length) return;
+    var value = options[i];
+    if (id === 'edge') { beginPreview(value); return; }
+    if (id === 'mode') setMode(value);
+    else if (isMap(id)) bindings[id.slice(4)] = value;
+    else prefs[id] = value;
+    if (id === 'sort') { S.watchOrder = null; renderWatchlist(); }
+    if (id === 'source' && navigator.onLine !== false && S.state === 'normal') quoteSource = snapshotSource();
+    if (id === 'refresh') startQuoteTimer();
+    applyPreferences(); saveOrientation(); closeMenu(); renderOrientation(); armSleep(); saved();
+  }
+  function quoteErrorText() {
+    var issue = navigator.onLine === false ? 'WiFi 离线' : snapshotSource() + '行情超时';
+    return issue + (quoteIndex == null ? ' · 暂无报价' : ' · 快照 ' + quoteStamp());
   }
   function renderDetail() {
     if (!S.detail) return;
@@ -645,7 +964,7 @@
     }
     var head = '<div class="asb-dh">' + back + '<div><div class="ttl">' + esc(o.name) + '</div><div class="sub">' + o.sym.slice(0, 2) + ' ' + o.code + '</div></div>';
     if (S.state === 'error') {
-      detail.innerHTML = '<div class="asb-dscroll">' + head + '<span></span></div><div class="asb-msg" style="min-height:calc(100% - 52px)" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.3"/></svg><h3>行情获取失败</h3><p>腾讯接口超时，正在切换新浪。已显示 14:31:05 的快照。</p><button type="button" class="act" data-act="retry">重试</button></div></div>';
+      detail.innerHTML = '<div class="asb-dscroll">' + head + '<span></span></div><div class="asb-msg" style="min-height:calc(100% - 52px)" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.3"/></svg><h3>行情获取失败</h3><p>' + quoteErrorText() + '</p><button type="button" class="act" data-act="retry">重试</button></div></div>';
       return;
     }
     var star = !!S.star[o.sym];
@@ -653,15 +972,13 @@
     html += '<div class="asb-hero"><div class="p num ' + cls(o) + '" data-f="px-' + o.sym + '">' + fmt(o.last, d) + '</div><div class="c num ' + cls(o) + '" data-f="dch-' + o.sym + '">' + sgn(chg(o), d) + '　' + sgn(pct(o), 2, '%') + '</div></div>';
     html += '<div class="asb-seg" role="tablist" aria-label="图表周期">' + PERIODS.map(function (p) { return '<button type="button" role="tab" data-per="' + p + '" aria-selected="' + (p === S.period) + '">' + p + '</button>'; }).join('') + '</div>';
     html += '<svg class="asb-chart" id="asb-d-chart" viewBox="0 0 424 132" role="img"></svg>';
-    var io = intraday(o);
     html += '<div class="asb-stats">' + [['今开', fmt(o.open, d)], ['最高', fmt(S.period === '分时' ? o.iHigh : Math.max(o.open, o.last), d)], ['最低', fmt(S.period === '分时' ? o.iLow : Math.min(o.open, o.last), d)], ['昨收', fmt(o.prev, d)]].map(function (kv) { return '<div><div class="k">' + kv[0] + '</div><div class="v num">' + kv[1] + '</div></div>'; }).join('') + '</div>';
     if (o.index) {
-      html += '<div class="asb-breadth" style="margin-top:2px"><div>上涨<strong class="up num">' + o.breadth[0] + '</strong></div><div>平盘<strong class="flat num">' + Math.round(o.breadth[0] * 0.07) + '</strong></div><div>下跌<strong class="down num">' + o.breadth[1] + '</strong></div></div>';
-      html += '<div class="asb-kv" style="margin-top:14px"><span class="k">成交额</span><span class="v num">' + (o.amount ? fm(o.amount, 0) + ' 亿' : '—') + '</span></div>';
+      html += '<div class="asb-kv" style="margin-top:14px"><span class="k">成交额 · 收盘样本</span><span class="v num">' + (o.amount ? fm(o.amount, 2) + ' 亿' : '—') + '</span></div>';
     } else {
       html += '<div class="asb-stats">' + [['成交量', o.vol], ['成交额', o.amt], ['换手率', o.turn], ['市盈率', o.pe]].map(function (kv) { return '<div><div class="k">' + kv[0] + '</div><div class="v">' + kv[1] + '</div></div>'; }).join('') + '</div>';
       var maxV = 1; o.book.bids.concat(o.book.asks).forEach(function (l) { maxV = Math.max(maxV, l[1]); });
-      var side = function (name, arr, cls2) { return '<div class="' + cls2 + '"><h3>' + name + '盘</h3>' + arr.map(function (l, i) { return '<div class="lv"><span>' + name + (i + 1) + '</span><span class="p num ' + cls(o) + '">' + fmt(l[0], d) + '</span><span class="q num">' + l[1] + '</span><i style="width:' + Math.max(3, l[1] / maxV * 100) + '%"></i></div>'; }).join('') + '</div>'; };
+      var side = function (name, arr, cls2) { return '<div class="' + cls2 + '"><h3>' + name + '盘 · 演示</h3>' + arr.map(function (l, i) { return '<div class="lv"><span>' + name + (i + 1) + '</span><span class="p num ' + cls(o) + '">' + fmt(l[0], d) + '</span><span class="q num">' + l[1] + '</span><i style="width:' + Math.max(3, l[1] / maxV * 100) + '%"></i></div>'; }).join('') + '</div>'; };
       html += '<div class="asb-book" style="margin-top:4px">' + side('卖', o.book.asks.slice().reverse(), 'asks') + side('买', o.book.bids, 'bids') + '</div>';
     }
     detail.innerHTML = html + '</div>'; $('.asb-dscroll', detail).scrollTop = 0;
@@ -672,51 +989,57 @@
     if (!svg) return;
     if (S.period === '分时') lineChart(svg, o, 132); else candleChart(svg, o, S.period);
   }
-  function renderDots() {
-    if (!dots.children.length) dots.innerHTML = PAGES.map(function (p, i) { return '<button type="button" data-go="' + i + '" aria-label="' + PAGES_CN[i] + '"><span></span></button>'; }).join('');
-    $$('button', dots).forEach(function (b, i) { b.setAttribute('aria-current', String(i === S.index)); });
+  function renderNav() {
+    if (!nav.children.length) nav.innerHTML = PAGES.map(function (p, i) { return '<button type="button" data-go="' + i + '">' + PAGES_CN[i] + '</button>'; }).join('');
+    $$('button', nav).forEach(function (b, i) { b.setAttribute('aria-current', i === S.index ? 'page' : 'false'); });
   }
   function renderKeybar() {
-    var labels = S.detail ? ['周期', '亮灭', '返回'] : ['翻页', '亮灭', S.index === HOME ? '返回' : '大盘'];
-    $$('span', keybar).forEach(function (s, i) { s.textContent = labels[i]; s.classList.toggle('is-off', !S.detail && S.index === HOME && i === 2); });
+    $('[data-k="boot"]', keybar).classList.toggle('is-off', !S.detail && S.index === HOME && S.sub === 'index');
+    $('[data-k="io18"]', keybar).textContent = S.menu ? 'KEY 返回' : S.detail ? 'KEY 周期' : 'KEY 翻页';
   }
   function renderBanners() {
     $$('.asb-banner', root).forEach(function (b) { b.remove(); });
     if (S.state !== 'error') return;
-    ['market', 'watchlist', 'portfolio'].forEach(function (p) {
-      var b = document.createElement('div'); b.className = 'asb-banner'; b.setAttribute('role', 'alert');
-      b.innerHTML = '<span>腾讯行情超时，已切换新浪 · 数据截至 14:31:05</span><button type="button" data-act="retry">重试</button>';
-      VIEWS[p].insertBefore(b, VIEWS[p].firstChild);
-    });
+    var b = document.createElement('div'); b.className = 'asb-banner'; b.setAttribute('role', 'alert');
+    b.innerHTML = '<span>' + quoteErrorText() + '</span><button type="button" data-act="retry">重试</button>';
+    var list = $('#asb-wl'); list.parentElement.insertBefore(b, list);
   }
-  function renderAll() { renderStatus(); renderClockIdx(); renderMarket(); renderWatchlist(); renderPortfolio(); renderSettings(); renderDetail(); renderDots(); renderKeybar(); renderBanners(); }
+  function renderAll() { renderStatus(); renderClockIdx(); renderMarket(); renderWatchlist(); renderSettings(); renderDetail(); renderNav(); renderKeybar(); renderBanners(); }
 
   /* ---------- 导航与输入 ---------- */
   function go(i, instant) {
+    if (S.menu) closeMenu();
     S.index = ((i % PAGES.length) + PAGES.length) % PAGES.length;
-    if (PAGES[S.index] === 'settings') pageOnSettle = false;
+    if (PAGES[S.index] === 'settings') { pageOnSettle = false; renderSettings(); }
+    if (PAGES[S.index] === 'market') {
+      if (!instant) { S.sub = 'index'; heatSelection = null; }
+      renderMarket();
+    }
+    if (PAGES[S.index] === 'watchlist') { renderWatchlist(); renderBanners(); }
     VIEWS[PAGES[S.index]].style.visibility = '';
     if (instant) { PAGES.forEach(function (p, k) { VIEWS[p].style.visibility = k === S.index ? '' : 'hidden'; }); track.style.transition = 'none'; }
     track.style.transform = 'translateX(' + (-S.index * 480) + 'px)';
     if (instant) { void track.offsetWidth; track.style.transition = ''; }
     setTimeout(function () { PAGES.forEach(function (p, k) { if (k !== S.index) VIEWS[p].style.visibility = 'hidden'; }); }, instant || reduceMotion ? 0 : 320);
-    renderDots(); renderKeybar();
+    renderStatus(); renderNav(); renderKeybar(); syncHeatRefresh();
   }
   function openDetail(sym) {
     if (!bySym[sym]) return;
     pageOnSettle = false;
     S.detail = sym; S.period = '分时';
     detail.hidden = false; void detail.offsetWidth; detail.classList.add('is-open');
-    $('#asb-pages').style.visibility = 'hidden'; dots.style.visibility = 'hidden';
-    renderKeybar();
-    if (!reduceMotion && S.state === 'normal' && !S.pin) {
+    $('#asb-pages').style.visibility = 'hidden';
+    renderStatus(); renderKeybar(); syncHeatRefresh();
+    if (!reduceMotion && S.tick && S.state === 'normal' && !S.pin) {
       var saved = S.state; S.state = 'loading'; renderDetail(); S.state = saved;
       setTimeout(function () { if (S.detail === sym && S.state === 'normal') renderDetail(); }, 650);
     } else renderDetail();
   }
   function closeDetail() {
-    S.detail = null; detail.classList.remove('is-open'); renderKeybar();
-    $('#asb-pages').style.visibility = ''; dots.style.visibility = '';
+    S.detail = null; detail.classList.remove('is-open'); renderStatus(); renderKeybar();
+    $('#asb-pages').style.visibility = ''; syncHeatRefresh();
+    if (PAGES[S.index] === 'market') renderMarket();
+    if (PAGES[S.index] === 'watchlist') { renderWatchlist(); renderBanners(); }
     setTimeout(function () { if (!S.detail) { detail.hidden = true; detail.innerHTML = ''; } }, reduceMotion ? 0 : 300);
   }
   function nextPeriod() {
@@ -724,9 +1047,15 @@
     $$('.asb-seg button', detail).forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-per') === S.period)); });
     drawDetailChart();
   }
+  function armSleep() {
+    clearTimeout(sleepTimer);
+    if (!S.off && S.tick && prefs.sleep > 0 && document.visibilityState !== 'hidden') sleepTimer = setTimeout(toggleScreen, prefs.sleep * 1000);
+  }
   function toggleScreen() {
-    S.off = !S.off; off.hidden = !S.off;
-    pageOnSettle = false; settlePose();
+    if (!S.off && S.menu === 'confirm') closeMenu();
+    S.off = !S.off; off.hidden = !S.off; screen.inert = S.off;
+    renderStatus(); pageOnSettle = false; settlePose(); syncHeatRefresh(); armSleep();
+    if (!S.off && marketActive()) renderMarket();
   }
   function hit(key) {
     var k = $('.asb-key[data-key="' + key + '"]');
@@ -735,14 +1064,17 @@
     if (s) { s.classList.add('is-hit'); setTimeout(function () { s.classList.remove('is-hit'); }, 350); }
   }
   function press(key, isLong) {
-    hit(key);
-    if (S.off && key !== 'pwr') { toggleScreen(); return; }
+    armSleep(); hit(key);
     if (key === 'pwr') { toggleScreen(); return; }
-    if (isLong) { if (key === 'io18') { if (S.detail) closeDetail(); go(HOME); } if (key === 'boot') renderAll(); return; }
-    if (key === 'io18') { if (S.detail) nextPeriod(); else go(S.index + 1); }
-    if (key === 'boot') { if (S.detail) closeDetail(); else if (S.index !== HOME) go(HOME); }
+    if (S.off) return;
+    if (isLong) {
+      if (key === 'io18') { if (S.detail) closeDetail(); go(HOME); }
+      if (key === 'boot') { if (heatActive()) retryHeat(); else { advanceQuotes(); renderAll(); } }
+      return;
+    }
+    if (key === 'io18') { if (S.menu) closeMenu(); else if (S.detail) nextPeriod(); else go(S.index + 1); }
+    if (key === 'boot') { if (S.menu) closeMenu(); else if (S.detail) closeDetail(); else if (S.index !== HOME || S.sub === 'heat') go(HOME); }
   }
-  var PAGES_CN = ['时钟', '大盘', '自选', '持仓', '设置'];
 
   /* 机壳方向、已识别的姿态和固定键边分别记录；只有换边事件可以自动选页。 */
   var angles = { top: 0, left: -90, right: 90, bottom: 180 };
@@ -753,21 +1085,28 @@
     auto: '设备放稳后，画面自动转正，仍停在当前页。',
     edge: '换一条边立稳就打开对应页，设置和详情会留在原页。'
   };
-  var bindings = { left: 'market', right: 'watchlist', top: 'clock' };
-  var edgeNames = { left: '原左边', right: '原右边', top: 'USB-C 边' };
+  var bindings = { top: 'clock', left: 'market', right: 'watchlist' };
   var fixedEdge = 'top', mode = 'fixed', preview = null, previewTimer;
   var configKey = 'asb.prototype.orientation.v1';
-  try {
+  // 只有固定样例从默认值开始，普通设置深链也应读回已保存的偏好。
+  var sampleView = h.t === '0' || h.embed === 'screen';
+  if (!sampleView) try {
     var config = JSON.parse(localStorage.getItem(configKey) || '{}');
     if (Object.hasOwn(angles, config.fixed)) fixedEdge = config.fixed;
+    if (choices.mode.includes(config.mode)) mode = config.mode;
     Object.keys(bindings).forEach(function (side) {
       var page = config.bindings && config.bindings[side];
-      if (PAGES.includes(page) && page !== 'settings') bindings[side] = page;
+      if (choicesFor('map_' + side).includes(page)) bindings[side] = page;
+    });
+    Object.keys(prefs).forEach(function (key) {
+      if (config.prefs && choices[key].includes(config.prefs[key])) prefs[key] = config.prefs[key];
     });
   } catch (_) { /* 本地文件或隐私窗口可只在本次预览中保存。 */ }
+  if (h.color === 'green') prefs.color = '绿涨红跌';
   var pose = fixedEdge, caseSide = pose, stableSide = pose, pageOnSettle = false, settleTimer;
   function saveOrientation() {
-    try { localStorage.setItem(configKey, JSON.stringify({ fixed: fixedEdge, bindings: bindings })); } catch (_) {}
+    if (sampleView) return;
+    try { localStorage.setItem(configKey, JSON.stringify({ fixed: fixedEdge, mode: mode, bindings: bindings, prefs: prefs })); } catch (_) {}
   }
   function panelSide() { return mode === 'fixed' ? (preview || fixedEdge) : stableSide; }
   function maySelectPage() { return !S.off && !S.detail && PAGES[S.index] !== 'settings'; }
@@ -782,11 +1121,7 @@
     root.style.setProperty('--case-angle', angles[caseSide] + 'deg');
     root.style.setProperty('--panel-angle', -angles[panel] + 'deg');
     root.toggleAttribute('data-case-side', caseSide !== 'top' || panel !== 'top');
-    $('.asb-key-guide').dataset.edge = panel;
-    $('#asb-mode').value = mode; $('#asb-lock').value = preview || fixedEdge;
-    $('#asb-mode-help').textContent = modeHelp[mode];
-    $('#asb-lock-row').hidden = mode !== 'fixed'; $('#asb-confirm').hidden = !preview;
-    $('#asb-bindings').hidden = mode !== 'edge';
+    updateKeyGuide();
     $('#asb-align').hidden = mode !== 'fixed' || pose === 'flat' || pose === fixedEdge;
     $$('[data-pose]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.pose === pose)); });
     $$('[data-mode]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mode === mode)); });
@@ -803,7 +1138,7 @@
     if (pd) return;
     if (pose !== 'flat') caseSide = pose;
     renderOrientation();
-    if (mode === 'fixed' || S.off || pose === 'flat' || pose === stableSide) return;
+    if (mode === 'fixed' || S.off || S.menu === 'test' || pose === 'flat' || pose === stableSide) return;
     settleTimer = setTimeout(function () {
       stableSide = pose;
       if (mode === 'edge' && pageOnSettle && maySelectPage() && bindings[pose]) go(PAGES.indexOf(bindings[pose]));
@@ -814,62 +1149,75 @@
     if (pose === side) return;
     pose = side; pageOnSettle = mode === 'edge' && maySelectPage(); settlePose();
   }
+  function updateKeyGuide() {
+    var guide = $('.asb-key-guide'); if (!guide) return;
+    guide.dataset.edge = panelSide(); $('#asb-guide-edge').textContent = '当前' + poses[panelSide()] + ' · 快捷键';
+  }
   function setMode(value) {
-    if (value === mode) return;
-    clearTimeout(previewTimer); preview = null;
+    if (!choices.mode.includes(value) || value === mode) return;
+    if (S.menu) closeMenu();
     if (mode === 'fixed') stableSide = fixedEdge;
-    mode = value; pageOnSettle = false; settlePose();
+    mode = value; pageOnSettle = false; settlePose(); saveOrientation();
+    if (PAGES[S.index] === 'settings') renderSettings();
+  }
+  function cancelPreview() {
+    clearInterval(previewTimer); previewTimer = null;
+    if (preview) { preview = null; renderOrientation(); }
+  }
+  function updateCountdown() {
+    var seconds = Math.max(0, Math.ceil((previewDeadline - Date.now()) / 1000));
+    if (!seconds && S.menu === 'confirm') { closeMenu(); return; }
+    var label = $('#asb-countdown'); if (label) label.textContent = seconds + ' 秒后自动恢复';
+  }
+  function beginPreview(side) {
+    cancelPreview(); preview = side; previewDeadline = Date.now() + 10000;
+    renderOrientation(); openMenu('confirm'); previewTimer = setInterval(updateCountdown, 200);
   }
   function confirmEdge(side) {
-    clearTimeout(previewTimer); preview = null; fixedEdge = side;
-    saveOrientation(); renderOrientation();
+    fixedEdge = side; cancelPreview(); saveOrientation(); renderOrientation();
+    if (S.menu === 'confirm') closeMenu(); else if (PAGES[S.index] === 'settings') renderSettings();
+    saved();
   }
   function initOrientation() {
     orientationButtons($('#asb-poses'), poses, 'pose');
     orientationButtons($('#asb-modes'), modes, 'mode');
-    Object.keys(modes).forEach(function (m) { $('#asb-mode').add(new Option(modes[m], m)); });
-    Object.keys(angles).forEach(function (side) { $('#asb-lock').add(new Option(poses[side], side)); });
-    Object.keys(bindings).forEach(function (side) {
-      var label = document.createElement('label'), select = document.createElement('select');
-      label.textContent = edgeNames[side] + '落桌';
-      PAGES.forEach(function (page, i) { if (page !== 'settings') select.add(new Option(PAGES_CN[i], page)); });
-      select.value = bindings[side]; select.onchange = function () {
-        bindings[side] = select.value; saveOrientation(); renderOrientation();
-      };
-      label.appendChild(select); $('#asb-bindings').appendChild(label);
-    });
     $('#asb-poses').onclick = function (e) { if (e.target.dataset.pose) setPose(e.target.dataset.pose); };
     $('#asb-modes').onclick = function (e) { if (e.target.dataset.mode) setMode(e.target.dataset.mode); };
-    $('#asb-mode').onchange = function () { setMode(this.value); };
-    $('#asb-lock').onchange = function () {
-      clearTimeout(previewTimer); preview = this.value === fixedEdge ? null : this.value;
-      renderOrientation();
-      if (preview) previewTimer = setTimeout(function () { preview = null; renderOrientation(); }, 10000);
+    $('#asb-align').onclick = function () {
+      if (pose === 'flat' || mode !== 'fixed' || S.off) return;
+      if (S.detail) closeDetail();
+      go(PAGES.indexOf('settings')); beginPreview(pose);
     };
-    $('#asb-confirm').onclick = function () { if (preview) confirmEdge(preview); };
-    $('#asb-align').onclick = function () { if (pose !== 'flat') confirmEdge(pose); };
     renderOrientation();
   }
 
   /* 点击代理 */
   root.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-sym],[data-act],[data-per],[data-go],[data-set],[data-key],#asb-sort,#asb-pf-edit,#asb-off');
+    var t = e.target.closest('[data-sym],[data-act],[data-per],[data-go],[data-set],[data-choice],[data-sector],[data-target],[data-key],#asb-sort');
     if (!t) return;
-    if (t.id === 'asb-off') { toggleScreen(); return; }
     if (t.hasAttribute('data-key')) { if (t.dataset.long) { delete t.dataset.long; return; } press(t.getAttribute('data-key'), false); return; }
+    if (S.off) return;
     if (t.hasAttribute('data-go')) { go(+t.getAttribute('data-go')); return; }
     if (t.hasAttribute('data-sym')) { openDetail(t.getAttribute('data-sym')); return; }
     if (t.hasAttribute('data-per')) { S.period = t.getAttribute('data-per'); $$('.asb-seg button', detail).forEach(function (b) { b.setAttribute('aria-selected', String(b === t)); }); drawDetailChart(); return; }
     var act = t.getAttribute('data-act');
     if (act === 'back') { closeDetail(); return; }
     if (act === 'star') { S.star[S.detail] = !S.star[S.detail]; renderDetail(); return; }
-    if (act === 'retry') { setState('loading'); setTimeout(function () { setState('normal'); }, 900); return; }
-    if (t.id === 'asb-sort') { S.sortDesc = !S.sortDesc; t.textContent = S.sortDesc ? '涨幅 ↓' : '涨幅 ↑'; t.setAttribute('aria-label', '排序方式，当前按涨幅从' + (S.sortDesc ? '高到低' : '低到高')); renderWatchlist(); return; }
-    if (t.id === 'asb-pf-edit') { go(PAGES.indexOf('settings')); return; }
-    if (t.hasAttribute('data-set')) {
-      var s = SETTING_OPTS[+t.getAttribute('data-set')]; if (s[1].length < 2) return;
-      s[1].push(s[1].shift()); $('.v', t).textContent = s[1][0];
-      if (s[0] === '涨跌颜色') root.setAttribute('data-color-mode', s[1][0] === '红涨绿跌' ? 'red-up' : 'green-up');
+    if (act === 'retry') { setState('loading'); return; }
+    if (act === 'heat-retry') { retryHeat(); return; }
+    if (act === 'settings-back') { closeMenu(); return; }
+    if (act === 'confirm-edge' && preview) { confirmEdge(preview); return; }
+    if (act === 'setup-ap') { setupAP = !setupAP; renderMenu(); return; }
+    if (t.id === 'asb-sort') {
+      S.watchOrder = (S.watchOrder || prefs.sort) === '涨幅降序' ? '涨幅升序' : '涨幅降序'; renderWatchlist(); return;
+    }
+    if (t.hasAttribute('data-set')) { openMenu(t.dataset.set); return; }
+    if (t.hasAttribute('data-choice')) { chooseSetting(Number(t.dataset.choice)); return; }
+    if (t.hasAttribute('data-sector') && heatActive()) { heatSelection = t.dataset.sector; renderHeat(); return; }
+    if (t.hasAttribute('data-target') && S.menu === 'test' && touchTarget < 9) {
+      var n = Number(t.dataset.target);
+      if (n !== touchTarget) $('#asb-touch-status').textContent = '触到 ' + (n + 1) + ' · 请点 ' + (touchTarget + 1);
+      else { touchTarget++; renderMenu(); }
     }
   });
 
@@ -892,21 +1240,26 @@
     var sample = svg.sampleAt(p.x);
     if (!pd.probe) pd.probe = svgEl('g', { class: 'probe', 'pointer-events': 'none' }, svg);
     pd.probe.replaceChildren();
-    svgEl('path', { d: 'M' + sample.x + ' 0v114 M0 ' + sample.y + 'h' + svg.viewBox.baseVal.width }, pd.probe);
+    svgEl('path', { d: 'M' + sample.x + ' 0v' + svg.viewBox.baseVal.height + ' M0 ' + sample.y + 'h' + svg.viewBox.baseVal.width }, pd.probe);
     text(pd.probe, 4, 14, sample.label);
   }
   screen.addEventListener('pointerdown', function (e) {
     if (e.button !== 0 || !e.isPrimary || pd) return;
     clearTimeout(settleTimer); S.swiped = false;
-    var scroller = e.target.closest('.asb-pscroll,.asb-dscroll');
-    pd = { id: e.pointerId, start: screenPoint(e), kind: 'tap', button: e.target.closest('button,select,[role="button"]'),
-      scroller: scroller, scrollTop: scroller ? scroller.scrollTop : 0, chart: e.target.closest('#asb-d-chart') };
-    if (pd.chart && pd.chart.sampleAt) pd.hold = setTimeout(function () { pd.kind = 'probe'; readChart(e); }, 450);
+    armSleep();
+    var scroller = e.target.closest('.asb-pscroll,.asb-dscroll,.asb-settings');
+    pd = { id: e.pointerId, start: screenPoint(e), kind: 'tap', button: e.target.closest('button,[role="button"]'),
+      scroller: scroller, scrollTop: scroller ? scroller.scrollTop : 0, market: marketActive() && marketBody.contains(e.target),
+      chart: e.target.closest('#asb-d-chart,#asb-mk-chart') };
+    if (pd.chart && pd.chart.sampleAt) pd.hold = setTimeout(function () {
+      if (pd && pd.kind === 'tap' && !S.off && pd.chart.isConnected) { pd.kind = 'probe'; readChart(e); }
+    }, 450);
   });
   function movePointer(e) {
     var point = screenPoint(e), dx = point.x - pd.start.x, dy = point.y - pd.start.y;
-    if (pd.kind === 'tap' && Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
-      clearTimeout(pd.hold); pd.kind = Math.abs(dx) > 1.3 * Math.abs(dy) ? 'swipe' : 'scroll';
+    if (pd.kind === 'tap' && Math.max(Math.abs(dx), Math.abs(dy)) >= 10) {
+      clearTimeout(pd.hold);
+      pd.kind = Math.abs(dx) > 1.5 * Math.abs(dy) ? 'swipe' : Math.abs(dy) >= Math.abs(dx) ? 'scroll' : 'cancel';
     }
     if (pd.kind === 'scroll' && pd.scroller) pd.scroller.scrollTop = pd.scrollTop - dy;
     if (pd.kind === 'probe') readChart(e);
@@ -919,10 +1272,12 @@
     if (e.type === 'pointerup') {
       var point = movePointer(e), dx = point.x - pd.start.x, dy = point.y - pd.start.y;
       var target = document.elementFromPoint(e.clientX, e.clientY);
-      S.swiped = pd.kind !== 'tap' || pd.button !== (target && target.closest('button,select,[role="button"]'));
-      if (!S.off && pd.kind === 'swipe' && Math.abs(dx) >= 60 && Math.abs(dx) > 1.3 * Math.abs(dy)) {
-        if (!S.detail) go(S.index + (dx < 0 ? 1 : -1));
-        else if (pd.start.x <= 28 && dx > 0) closeDetail();
+      S.swiped = pd.kind !== 'tap' || pd.button !== (target && target.closest('button,[role="button"]'));
+      if (!S.off && pd.kind === 'swipe' && Math.abs(dx) >= 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+        if (!S.detail && !S.menu) go(S.index + (dx < 0 ? 1 : -1));
+        else if (pd.start.x <= 28 && dx > 0) { if (S.menu) closeMenu(); else closeDetail(); }
+      } else if (pd.market && pd.kind === 'scroll' && Math.abs(dy) >= 60 && Math.abs(dy) > 1.5 * Math.abs(dx)) {
+        changeMarketPage(dy < 0 ? 1 : -1);
       }
     } else S.swiped = true;
     if (pd.probe) pd.probe.remove();
@@ -931,7 +1286,19 @@
   window.addEventListener('pointerup', endPointer);
   window.addEventListener('pointercancel', endPointer);
   window.addEventListener('blur', endPointer);
-  screen.addEventListener('contextmenu', function (e) { if (e.target.closest('#asb-d-chart')) e.preventDefault(); });
+  screen.addEventListener('contextmenu', function (e) { if (e.target.closest('#asb-d-chart,#asb-mk-chart')) e.preventDefault(); });
+  // 连续滚轮与触控板惯性算作一次手势，静止后才接受下一次翻屏。
+  var wheelSum = 0, wheelLatched = false, wheelIdle;
+  marketBody.addEventListener('wheel', function (e) {
+    if (!marketActive() || pd || e.ctrlKey || Math.abs(e.deltaY) <= 1.5 * Math.abs(e.deltaX)) return;
+    e.preventDefault(); armSleep(); clearTimeout(wheelIdle);
+    wheelIdle = setTimeout(function () { wheelSum = 0; wheelLatched = false; }, 220);
+    if (wheelLatched) return;
+    var delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? design.dim.bodyH : 1);
+    if (delta * wheelSum < 0) wheelSum = 0;
+    wheelSum += delta;
+    if (Math.abs(wheelSum) >= 60) { wheelLatched = true; changeMarketPage(wheelSum > 0 ? 1 : -1); }
+  }, { passive: false });
   screen.addEventListener('click', function (e) {
     if (S.swiped && e.detail) { e.preventDefault(); e.stopPropagation(); }
     S.swiped = false;
@@ -950,47 +1317,75 @@
     });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { k.addEventListener(ev, function () { clearTimeout(timer); }); });
   });
-  off.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleScreen(); } });
 
   /* 键盘等价操作（桌面浏览器预览用） */
   document.addEventListener('keydown', function (e) {
-    if (e.defaultPrevented || (e.target && /input|textarea|select/i.test(e.target.tagName))) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button,[role="button"]')) return;
-    if (S.off && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) return;
-    if (e.key === 'ArrowRight') { e.preventDefault(); if (S.detail) nextPeriod(); else go(S.index + 1); return; }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); if (S.detail) closeDetail(); else go(S.index - 1); return; }
+    var focused = e.target && e.target.closest ? e.target : root;
+    if (e.defaultPrevented || /input|textarea|select/i.test(focused.tagName)) return;
+    if ((e.key === 'Enter' || e.key === ' ') && focused.closest('button,[role="button"]')) return;
+    armSleep();
+    if (S.off && e.key.startsWith('Arrow')) return;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && marketActive() && !pd && !focused.closest('.asb-tools')) {
+      e.preventDefault(); if (!e.repeat) changeMarketPage(e.key === 'ArrowDown' ? 1 : -1); return;
+    }
+    if (e.key === 'ArrowRight') { e.preventDefault(); if (S.detail) nextPeriod(); else if (!S.menu) go(S.index + 1); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); if (S.menu) closeMenu(); else if (S.detail) closeDetail(); else go(S.index - 1); return; }
     if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); press('boot', false); return; }
-    if (e.key === 'Enter' && !S.detail && !S.off) { openDetail(STOCKS[0].sym); return; }
+    if (e.key === 'Enter' && !S.detail && !S.menu && !S.off) {
+      if (marketActive() && S.sub === 'index') openDetail(IDX[0].sym);
+      else if (PAGES[S.index] === 'watchlist') { var first = $('#asb-wl [data-sym]'); if (first) openDetail(first.dataset.sym); }
+      return;
+    }
     var m = { k: 'io18', K: 'io18', b: 'boot', B: 'boot', p: 'pwr', P: 'pwr' }[e.key];
     if (m) { e.preventDefault(); press(m, e.shiftKey); }
   });
 
-  /* ---------- 模拟行情跳动 ---------- */
-  setInterval(function () {
-    if (S.off || S.state !== 'normal' || !S.tick || document.visibilityState === 'hidden') return;
-    var r = rng(Date.now() & 0xffff);
+  /* 初始是收盘快照。每次刷新取同一交易日的下一组分钟样本，收盘后从开盘重播。 */
+  function advanceQuotes() {
+    if (!canReplay() || pd || (!S.detail && (PAGES[S.index] === 'settings' || heatActive()))) return;
+    quoteIndex = quoteIndex == null ? 0 : (quoteIndex + 1) % N;
+    quoteSource = snapshotSource();
     IDX.concat(STOCKS).forEach(function (o) {
-      var before = cls(o), d = o.dec || 2;
-      o.last = o.last * (1 + (r() - 0.5) * 0.0012);
+      var before = cls(o), d = o.dec;
+      o.last = +o.series[quoteIndex].toFixed(d);
       var after = cls(o), vals = { px: fmt(o.last, d), ch: sgn(pct(o), 2, '%'), dch: sgn(chg(o), d) + '　' + sgn(pct(o), 2, '%') };
       ['px', 'ch', 'dch'].forEach(function (kind) {
         $$('[data-f="' + kind + '-' + o.sym + '"]', root).forEach(function (n) {
           n.textContent = vals[kind];
-          if (before !== after) n.className = n.className.replace(/\b(up|down|flat)\b/, after);
-          if (kind === 'px' && !reduceMotion) { n.classList.remove('flash-up', 'flash-down'); void n.offsetWidth; n.classList.add(after === 'down' ? 'flash-down' : 'flash-up'); }
+          if (before !== after) n.classList.replace(before, after);
+          if (kind === 'px' && !reduceMotion && !n.closest('.asb-clock')) {
+            n.classList.remove('flash-up', 'flash-down'); void n.offsetWidth; n.classList.add(after === 'down' ? 'flash-down' : 'flash-up');
+          }
         });
       });
     });
-    renderPortfolio();
-  }, 2000);
+    renderQuoteStatus();
+    if (marketActive() && S.sub === 'index') renderIndex();
+    if (S.detail && bySym[S.detail].index && S.period === '分时') drawDetailChart();
+  }
+  function startQuoteTimer() {
+    clearInterval(quoteTimer);
+    quoteTimer = setInterval(advanceQuotes, prefs.refresh * 1000);
+  }
+  function connectionChanged() {
+    renderStatus(); syncHeatRefresh();
+    if (marketActive()) renderMarket();
+    if (PAGES[S.index] === 'settings') renderSettings();
+  }
   setInterval(renderStatus, 15000);
+  window.addEventListener('offline', connectionChanged);
+  window.addEventListener('online', connectionChanged);
+  document.addEventListener('visibilitychange', function () { connectionChanged(); armSleep(); });
 
   /* ---------- 状态切换 ---------- */
   var loadTimer = null;
   function setState(s, pin) {
     S.state = s; S.pin = !!pin; clearTimeout(loadTimer);
     root.setAttribute('data-state', s);
-    renderStatus(); renderMarket(); renderWatchlist(); renderPortfolio(); renderDetail(); renderBanners();
+    $$('[data-asb-state]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.asbState === s)); });
+    if (s === 'loading' || s === 'noheat') { heatCache = null; heatSelection = null; }
+    if (s === 'normal' || s === 'empty') { heatCache = HEAT_SAMPLE; if (quoteIndex == null) quoteIndex = N - 1; }
+    syncHeatRefresh(); renderAll();
     if (s === 'loading' && !S.pin) loadTimer = setTimeout(function () { setState('normal'); }, 1400);
   }
 
@@ -1000,26 +1395,23 @@
   if (window.ResizeObserver) new ResizeObserver(fit).observe(frame); else window.addEventListener('resize', fit);
 
   /* ---------- 初始化 ---------- */
-  PAGES.forEach(function (p) { var v = VIEWS[p], w = document.createElement('div'); w.className = 'asb-pscroll'; while (v.firstChild) w.appendChild(v.firstChild); v.appendChild(w); });
-  var h = {};
-  (location.hash || '').replace(/^#/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) h[p[0]] = decodeURIComponent(p[1] || ''); });
-  if (h.color === 'green') root.setAttribute('data-color-mode', 'green-up');
-  if (h.st) { S.state = h.st; S.pin = true; }
-  initOrientation();
+  ['clock', 'watchlist'].forEach(function (p) { var v = VIEWS[p], w = document.createElement('div'); w.className = 'asb-pscroll'; while (v.firstChild) w.appendChild(v.firstChild); v.appendChild(w); });
+  quoteSource = snapshotSource(); applyPreferences(); initOrientation();
   renderAll();
-  go(PAGES.indexOf(h.p) >= 0 ? PAGES.indexOf(h.p) : HOME, true);
+  // 旧版持仓书签和未知页面都回到大盘首页。
+  go(PAGES.includes(h.p) ? PAGES.indexOf(h.p) : HOME, true);
   if (h.s && bySym[h.s]) {
     openDetail(h.s);
     if (h.per && PERIODS.indexOf(h.per) >= 0) { S.period = h.per; $$('.asb-seg button', detail).forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-per') === h.per)); }); drawDetailChart(); }
   }
   if ('off' in h) toggleScreen();
-  if (h.t === '0') S.tick = false;
-  fit();
+  startQuoteTimer(); armSleep(); fit();
 
   if (globalThis.Tweak) {
     var tw = new Tweak({ container: $('.asb-device'), onChange: function () {
       if (S.tState !== S.state) setState(S.tState, true);
       if (S.detail && S.tPeriod !== S.period) { S.period = S.tPeriod; renderDetail(); }
+      renderQuoteStatus();
     } });
     S.tState = S.state; S.tPeriod = '分时';
     tw.addSelect(S, 'tState', { label: '页面状态', options: [{ label: '正常', value: 'normal' }, { label: '加载中', value: 'loading' }, { label: '数据源异常', value: 'error' }, { label: '空自选', value: 'empty' }] });

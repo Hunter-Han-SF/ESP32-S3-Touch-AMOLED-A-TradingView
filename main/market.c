@@ -15,13 +15,18 @@
 
 #define CHART_SLOTS 8
 #define HTTP_BUDGET_MS 5000
+#define SECTOR_INTERVAL_MS 60000
 #define NEVER INT64_MAX
+
+static const char sector_url[] = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=9&po=1&np=1&fltt=2&invt=2"
+    "&fid=f6&fs=m%3A90%2Bt%3A2%2Bf%3A%2150&fields=f12%2Cf14%2Cf3%2Cf6%2Cf124";
+static const char tencent_referer[] = "https://gu.qq.com/";
 
 typedef struct {
     page_t page;
     chart_period_t period;
     security_t selected;
-    bool awake;
+    bool awake, sectors;
     uint32_t version;
 } view_t;
 
@@ -32,7 +37,7 @@ typedef struct {
 
 typedef struct {
     chart_slot_t cache[CHART_SLOTS];
-    chart_t incoming;
+    union { chart_t chart; sector_snapshot_t sectors; } incoming;
     char body[MARKET_BODY_LIMIT + 1];
     dash_config_t config;
 } market_memory_t;
@@ -61,6 +66,11 @@ static view_t view = {.page = PAGE_MARKET, .awake = true, .version = 1};
 static bool manual, starting, busy;
 static uint32_t busy_version;
 static const char *status = "等待联网";
+/* One RAM-only publication. The worker is the sole writer; getters copy under lock. */
+static sector_snapshot_t sector_cache;
+static int64_t sector_received_ms = -1;
+static time_t sector_oldest;
+static bool sector_failed;
 
 static int64_t monotonic_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -72,18 +82,60 @@ static view_t read_view(void)
     return copy;
 }
 
-static void set_status(const char *text)
+static bool sector_live(market_session_t session)
+{
+    return session == MARKET_OPEN_AUCTION || session == MARKET_MORNING ||
+           session == MARKET_AFTERNOON || session == MARKET_CLOSE_AUCTION;
+}
+
+sector_state_t dash_sector_get(sector_snapshot_t *out)
+{
+    time_t wall = time(NULL);
+    market_session_t session = market_session(wall, NULL);
+    network_status_t net;
+    dash_network_status(&net);
+    int64_t now = monotonic_ms();
+    portENTER_CRITICAL(&lock);
+    if (out) *out = sector_cache;
+    bool visible = view.awake && view.sectors;
+    sector_state_t state;
+    if (sector_cache.count) {
+        bool fresh = visible && net.online && sector_live(session) && !sector_failed &&
+                     now - sector_received_ms <= 2 * SECTOR_INTERVAL_MS &&
+                     difftime(wall, sector_oldest) <= 120 && difftime(sector_cache.asof, wall) <= 120;
+        state = fresh ? SECTOR_READY : SECTOR_CACHED;
+    } else {
+        bool loading = visible && busy && busy_version == view.version;
+        state = net.online && session != MARKET_NO_TIME && (loading || !sector_failed) ?
+                SECTOR_WAITING : SECTOR_UNAVAILABLE;
+    }
+    portEXIT_CRITICAL(&lock);
+    return state;
+}
+
+static void set_status(uint32_t version, const char *text)
 {
     portENTER_CRITICAL(&lock);
-    status = text;
+    if (version == view.version && (!view.sectors || !view.awake)) status = text;
     portEXIT_CRITICAL(&lock);
 }
 
 const char *dash_data_status(void)
 {
     portENTER_CRITICAL(&lock);
-    const char *text = busy && busy_version == view.version ? "更新中" : status;
+    bool updating = busy && busy_version == view.version;
+    bool sectors = view.awake && view.sectors;
+    const char *text = status;
     portEXIT_CRITICAL(&lock);
+    if (updating) return "更新中";
+    if (sectors) {
+        switch (dash_sector_get(NULL)) {
+        case SECTOR_READY: return "东方财富";
+        case SECTOR_CACHED: return "上次快照";
+        case SECTOR_UNAVAILABLE: return "板块暂缺";
+        case SECTOR_WAITING: return "等待更新";
+        }
+    }
     return text;
 }
 
@@ -93,20 +145,23 @@ const char *dash_market_stage(time_t now)
     return market_session_name(market_session(now, v.page == PAGE_DETAIL ? &v.selected : NULL));
 }
 
-void dash_data_view(page_t page, const security_t *selected, chart_period_t period, bool awake)
+void dash_data_view(page_t page, const security_t *selected, chart_period_t period, bool awake, bool sectors)
 {
     if ((unsigned)page > PAGE_DETAIL || (unsigned)period > PERIOD_MONTH) return;
     security_t s = {0};
     if (page == PAGE_DETAIL && selected && market_symbol_valid(selected->symbol)) s = *selected;
     if (page != PAGE_DETAIL) period = PERIOD_MINUTE;
+    sectors = page == PAGE_MARKET && sectors;
     portENTER_CRITICAL(&lock);
-    bool changed = view.page != page || view.period != period || view.awake != awake ||
+    bool changed = view.page != page || view.period != period || view.awake != awake || view.sectors != sectors ||
                    view.selected.kind != s.kind || strcmp(view.selected.symbol, s.symbol) != 0;
     if (changed) {
         view.page = page;
         view.selected = s;
         view.period = period;
         view.awake = awake;
+        view.sectors = sectors;
+        manual = false;
         ++view.version;
     }
     TaskHandle_t task = worker;
@@ -117,7 +172,7 @@ void dash_data_view(page_t page, const security_t *selected, chart_period_t peri
 void dash_data_refresh(void)
 {
     portENTER_CRITICAL(&lock);
-    bool request = view.awake && !(busy && busy_version == view.version);
+    bool request = view.awake && !manual && !(busy && busy_version == view.version);
     if (request) manual = true;
     TaskHandle_t task = worker;
     portEXIT_CRITICAL(&lock);
@@ -151,7 +206,7 @@ bool dash_chart_get(const char *symbol, chart_period_t period, chart_t *out)
 
 static bool publish_chart(int64_t now)
 {
-    chart_t *c = &memory->incoming;
+    chart_t *c = &memory->incoming.chart;
     xSemaphoreTake(cache_mutex, portMAX_DELAY);
     int current = chart_index(c->symbol, c->period);
     int slot = 0;
@@ -191,13 +246,18 @@ static esp_err_t on_http_event(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
-static bool set_remaining_timeout(int64_t deadline)
+static bool set_remaining_timeout(int64_t deadline, uint32_t sector_version)
 {
+    if (sector_version) {
+        network_status_t net;
+        dash_network_status(&net);
+        if (!net.online || read_view().version != sector_version) return false;
+    }
     int64_t left = deadline - monotonic_ms();
     return left > 0 && esp_http_client_set_timeout_ms(client, (int)left) == ESP_OK;
 }
 
-static size_t read_http(const char *url, bool sina)
+static size_t read_http(const char *url, const char *referer, size_t limit, uint32_t sector_version)
 {
     int64_t start = monotonic_ms(), deadline = start + HTTP_BUDGET_MS;
     if (client && start - last_http_ms > 15000) release_client();
@@ -207,24 +267,24 @@ static size_t read_http(const char *url, bool sina)
             .disable_auto_redirect = true, .buffer_size = 1024, .buffer_size_tx = 768,
             .user_agent = "Mozilla/5.0 (ESP32 Market Dashboard)", .event_handler = on_http_event};
         client = esp_http_client_init(&cfg);
+    /* IDF set_url replaces Host and closes the old TLS connection on a host change. */
     } else if (esp_http_client_set_url(client, url) != ESP_OK) goto fail;
     if (!client) return 0;
     /* Both a fixed length and chunked/EOF framing are accepted only after complete reception. */
     close_after_response = false;
-    if (esp_http_client_set_header(client, "Referer", sina ? "https://finance.sina.com.cn/" :
-                                                            "https://gu.qq.com/") != ESP_OK ||
-        !set_remaining_timeout(deadline) || esp_http_client_open(client, 0) != ESP_OK ||
-        !set_remaining_timeout(deadline)) goto fail;
+    if (esp_http_client_set_header(client, "Referer", referer) != ESP_OK ||
+        !set_remaining_timeout(deadline, sector_version) || esp_http_client_open(client, 0) != ESP_OK ||
+        !set_remaining_timeout(deadline, sector_version)) goto fail;
     int64_t declared = esp_http_client_fetch_headers(client);
-    if (declared < 0 || declared > MARKET_BODY_LIMIT || esp_http_client_get_status_code(client) != 200) goto fail;
+    if (declared < 0 || declared > (int64_t)limit || esp_http_client_get_status_code(client) != 200) goto fail;
     size_t used = 0;
     for (;;) {
-        if (!set_remaining_timeout(deadline)) goto fail;
-        size_t room = sizeof(memory->body) - used;
+        if (!set_remaining_timeout(deadline, sector_version)) goto fail;
+        size_t room = limit + 1 - used;
         int n = esp_http_client_read(client, memory->body + used, room < 1024 ? (int)room : 1024);
         if (n < 0) goto fail;
         used += n;
-        if (used > MARKET_BODY_LIMIT) goto fail;
+        if (used > limit) goto fail;
         if (!n) break;
     }
     if (monotonic_ms() > deadline || !esp_http_client_is_complete_data_received(client) || !used ||
@@ -241,7 +301,7 @@ fail:
 static size_t subscriptions(const view_t *v, const security_t **list)
 {
     size_t count = 0;
-    if (v->page == PAGE_MARKET || v->page == PAGE_CLOCK) {
+    if ((v->page == PAGE_MARKET && !v->sectors) || v->page == PAGE_CLOCK) {
         for (size_t i = 0; i < 3; ++i) list[count++] = &dash_indices[i];
     } else if (v->page == PAGE_WATCH) {
         for (int i = 0; i < memory->config.count && i < DASH_WATCH_MAX; ++i) {
@@ -261,7 +321,8 @@ static batch_t fetch_quotes(bool sina, const security_t **list, size_t count, bo
         if (i) strcat(url, ",");
         strcat(url, list[i]->symbol);
     }
-    if (!count || !read_http(url, sina)) return result;
+    if (!count || !read_http(url, sina ? "https://finance.sina.com.cn/" : tencent_referer, MARKET_BODY_LIMIT, 0))
+        return result;
     time_t fetched = time(NULL);
     char *cursor = memory->body;
     uint32_t seen = 0;
@@ -311,7 +372,7 @@ static batch_t update_quotes(source_state_t *src, const security_t **list, size_
 
 static const security_t *chart_security(const view_t *v)
 {
-    if (v->page == PAGE_MARKET) return &dash_indices[0];
+    if (v->page == PAGE_MARKET && !v->sectors) return &dash_indices[0];
     if (v->page == PAGE_DETAIL && market_symbol_valid(v->selected.symbol)) return &v->selected;
     return NULL;
 }
@@ -327,8 +388,8 @@ static bool fetch_chart(const security_t *s, chart_period_t period)
         snprintf(url, sizeof(url), "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,%s,,,120,%s",
                  s->symbol, periods[period], qfq ? "qfq" : "");
     }
-    size_t length = read_http(url, false);
-    return length && market_chart_parse(memory->body, length, s, period, time(NULL), &memory->incoming) &&
+    size_t length = read_http(url, tencent_referer, MARKET_BODY_LIMIT, 0);
+    return length && market_chart_parse(memory->body, length, s, period, time(NULL), &memory->incoming.chart) &&
            publish_chart(monotonic_ms());
 }
 
@@ -345,6 +406,29 @@ static int quote_interval(market_session_t session, time_t utc)
     }
     default: return 0;
     }
+}
+
+static int64_t next_quote_due(int interval, int64_t started, int64_t finished)
+{
+    if (!interval) return NEVER;
+    int64_t period = interval * 1000LL;
+    /* Short periods run start to start. An overrun restarts the periodic timer at completion. */
+    if ((interval == 1 || interval == 3) && finished - started < period) return started + period;
+    return finished + period;
+}
+
+static int64_t eligible_at(int64_t due, int64_t earliest)
+{
+    return due > earliest ? due : earliest;
+}
+
+static TickType_t poll_wait_ticks(int64_t quote_at, int64_t chart_at)
+{
+    int64_t next = quote_at < chart_at ? quote_at : chart_at;
+    int64_t ms = next - monotonic_ms();
+    if (ms <= 0) return 1; /* A serial request or checkpoint passed the deadline. */
+    if (ms > 1000) ms = 1000; /* Recheck the session, network and configuration. */
+    return (TickType_t)((ms * configTICK_RATE_HZ + 999) / 1000);
 }
 
 static int64_t retry_time(unsigned *failures, int interval, int64_t now)
@@ -392,6 +476,89 @@ static void set_busy(uint32_t version, bool active)
     portEXIT_CRITICAL(&lock);
 }
 
+typedef struct {
+    time_t quiet_window;
+    int64_t due, earliest;
+    unsigned errors;
+    uint32_t manual_version;
+} sector_poll_t;
+
+/* Each non-trading window gets one snapshot opportunity. The regular close and
+ * later closed stages share one window; flipping pages preserves that decision. */
+static time_t sector_quiet_window(market_session_t session, time_t wall)
+{
+    if (sector_live(session)) return 0;
+    time_t midnight = (wall + 28800) / 86400 * 86400 - 28800;
+    if (session == MARKET_WAIT_OPEN) return midnight + 9 * 3600 + 25 * 60;
+    if (session == MARKET_LUNCH) return midnight + 11 * 3600 + 30 * 60;
+    if (session >= MARKET_REGULAR_CLOSE) return midnight + 15 * 3600;
+    return midnight;
+}
+
+/* Only the worker writes sector_cache. Check both the batch timestamp and the
+ * retained codes: a newly arrived code must not mask a regression in another row. */
+static bool sector_times_current(const sector_snapshot_t *next)
+{
+    if (next->asof < sector_cache.asof) return false;
+    for (size_t i = 0; i < next->count; ++i) {
+        for (size_t j = 0; j < sector_cache.count; ++j) {
+            if (!strcmp(next->rows[i].code, sector_cache.rows[j].code) &&
+                next->rows[i].asof < sector_cache.rows[j].asof) return false;
+        }
+    }
+    return true;
+}
+
+static int64_t poll_sectors(sector_poll_t *poll, uint32_t version, market_session_t session,
+                            time_t wall, int64_t now, bool force)
+{
+    time_t window = sector_quiet_window(session, wall);
+    if (window != poll->quiet_window) {
+        poll->quiet_window = window;
+        int64_t expires = sector_received_ms + SECTOR_INTERVAL_MS;
+        if (sector_received_ms >= 0 && now < expires) poll->due = window ? NEVER : expires;
+        else if (!poll->errors || poll->due == NEVER) poll->due = 0;
+    }
+    if (force) poll->manual_version = version;
+    int64_t due = eligible_at(poll->manual_version == version ? 0 : poll->due, poll->earliest);
+    if (now < due || read_view().version != version) return due;
+    poll->manual_version = 0;
+    set_busy(version, true);
+    size_t length = read_http(sector_url, "https://quote.eastmoney.com/", MARKET_SECTOR_BODY_LIMIT, version);
+    sector_snapshot_t *next = &memory->incoming.sectors;
+    bool valid = length && market_sector_parse(memory->body, length, time(NULL), next) && sector_times_current(next);
+    time_t oldest = valid ? next->asof : 0;
+    if (valid) {
+        for (size_t i = 0; i < next->count; ++i) if (next->rows[i].asof < oldest) oldest = next->rows[i].asof;
+    }
+    network_status_t net;
+    dash_network_status(&net);
+    now = monotonic_ms();
+    portENTER_CRITICAL(&lock);
+    bool current = view.version == version;
+    if (current) {
+        valid = valid && net.online;
+        sector_failed = !valid;
+        if (valid) {
+            sector_cache = *next;
+            sector_oldest = oldest;
+            sector_received_ms = now;
+        }
+    }
+    busy = false;
+    portEXIT_CRITICAL(&lock);
+    poll->earliest = now + 1200;
+    if (current) {
+        if (valid) {
+            poll->errors = 0;
+            poll->due = window ? NEVER : now + SECTOR_INTERVAL_MS;
+        } else {
+            poll->due = window ? NEVER : retry_time(&poll->errors, SECTOR_INTERVAL_MS / 1000, now);
+        }
+    }
+    return eligible_at(poll->due, poll->earliest);
+}
+
 static void market_worker(void *unused)
 {
     (void)unused;
@@ -402,12 +569,13 @@ static void market_worker(void *unused)
     int last_source = -1;
     market_session_t last_session = MARKET_NO_TIME;
     source_state_t src = {0};
+    sector_poll_t sectors = {0};
     bool connected = false, first_snapshot = true;
     while (true) {
         view_t v = read_view();
         if (!v.awake) {
             release_client();
-            set_status("息屏");
+            set_status(v.version, "息屏");
             connected = false;
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
@@ -428,8 +596,8 @@ static void market_worker(void *unused)
         int mode = memory->config.source_mode;
         if (last_source != mode) { src = (source_state_t){0}; last_source = mode; }
         portENTER_CRITICAL(&lock);
-        bool force = manual;
-        manual = false;
+        bool force = manual && view.version == v.version;
+        if (force) manual = false;
         portEXIT_CRITICAL(&lock);
         const security_t *chart = chart_security(&v);
         bool activated = new_view || new_cfg || (!connected && ready);
@@ -440,27 +608,34 @@ static void market_worker(void *unused)
             if (force || boundary || (!connected && ready)) chart_due = 0;
             if (session == MARKET_HOLIDAY && !force) {
                 quote_due = chart_due = NEVER;
-                set_status(any_snapshot(list, count) ? "休市快照" : "休市 · 可刷新");
+                set_status(v.version, any_snapshot(list, count) ? "休市快照" : "休市 · 可刷新");
             }
             if (new_view || new_cfg) last_success = -1;
         }
+        int64_t sector_at = NEVER;
         if (!ready) {
             if (connected) release_client();
-            set_status(network.online ? "待校时" : (any_snapshot(list, count) ? "离线快照" : "等待联网"));
+            set_status(v.version, network.online ? "待校时" : (any_snapshot(list, count) ? "离线快照" : "等待联网"));
+        } else if (v.sectors) {
+            sector_at = poll_sectors(&sectors, v.version, session, wall, now, force);
+            now = monotonic_ms();
         } else if (!count) {
-            set_status(v.page == PAGE_WATCH ? "自选为空" : "已联网");
+            set_status(v.version, v.page == PAGE_WATCH ? "自选为空" : "已联网");
         } else {
-            bool quote_work = now >= quote_due && now >= earliest_quote;
-            bool chart_work = chart && now >= chart_due && now >= earliest_chart;
+            bool quote_work = now >= eligible_at(quote_due, earliest_quote);
+            bool chart_work = chart && now >= eligible_at(chart_due, earliest_chart);
             if (quote_work || chart_work) set_busy(v.version, true);
             if (quote_work) {
+                int64_t started = monotonic_ms();
                 batch_t result = update_quotes(&src, list, count, v.version);
                 now = monotonic_ms();
                 earliest_quote = now + 1200;
                 if (result.valid) {
                     quote_errors = 0;
                     last_success = now;
-                    quote_due = interval ? now + interval * 1000 : NEVER;
+                    quote_due = next_quote_due(interval, started, now);
+                    /* A forced refresh observes the 1.2 s cooldown unless the regular poll is due sooner. */
+                    if (quote_due < earliest_quote) earliest_quote = quote_due;
                     time_t cutoff = expected_close(session, v.page == PAGE_DETAIL ? &v.selected : NULL, wall);
                     bool late_close = result.oldest < cutoff;
                     if (late_close && close_rechecks < 2) {
@@ -474,16 +649,16 @@ static void market_worker(void *unused)
                     }
                     int age_limit = memory->config.refresh_sec * 3;
                     if (age_limit < 30) age_limit = 30;
-                    if (!result.published) set_status("报价未更新");
-                    else if (result.valid < count) set_status("部分报价暂缺");
-                    else if (late_close || (interval && interval <= 30 && wall - result.oldest > age_limit)) set_status("报价滞后");
-                    else set_status(result.sina ? "新浪" : "腾讯");
+                    if (!result.published) set_status(v.version, "报价未更新");
+                    else if (result.valid < count) set_status(v.version, "部分报价暂缺");
+                    else if (late_close || (interval && interval <= 30 && wall - result.oldest > age_limit)) set_status(v.version, "报价滞后");
+                    else set_status(v.version, result.sina ? "新浪" : "腾讯");
                 } else {
                     quote_due = session == MARKET_HOLIDAY ? NEVER : retry_time(&quote_errors, interval, now);
                     int delay_ms = memory->config.refresh_sec * 3000;
                     if (delay_ms < 30000) delay_ms = 30000;
-                    if (interval && last_success >= 0 && now - last_success >= delay_ms) set_status("更新延迟");
-                    else set_status(any_snapshot(list, count) ? "上次快照" : "报价暂缺");
+                    if (interval && last_success >= 0 && now - last_success >= delay_ms) set_status(v.version, "更新延迟");
+                    else set_status(v.version, any_snapshot(list, count) ? "上次快照" : "报价暂缺");
                 }
             }
             if (chart_work && read_view().version == v.version) {
@@ -507,7 +682,13 @@ static void market_worker(void *unused)
         last_revision = memory->config.revision;
         last_session = session;
         connected = ready;
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        TickType_t wait = pdMS_TO_TICKS(1000);
+        if (ready && v.sectors) wait = poll_wait_ticks(sector_at, NEVER);
+        else if (ready && count) {
+            int64_t chart_at = chart ? eligible_at(chart_due, earliest_chart) : NEVER;
+            wait = poll_wait_ticks(eligible_at(quote_due, earliest_quote), chart_at);
+        }
+        ulTaskNotifyTake(pdTRUE, wait);
     }
 }
 
@@ -529,7 +710,10 @@ void dash_data_start(void)
     portENTER_CRITICAL(&lock);
     worker = task;
     starting = false;
-    if (!task) status = "行情内存不足";
+    if (!task) {
+        status = "行情内存不足";
+        sector_failed = true;
+    }
     portEXIT_CRITICAL(&lock);
     if (!task) ESP_LOGE("market", "Cannot allocate market buffers or worker");
 }

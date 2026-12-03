@@ -1,8 +1,8 @@
-"""Run the 480x480 firmware placement and first-connection tests with CMake and Ninja.
+"""Exercise the firmware's 480x480 market, settings, clock and setup pages with CMake and Ninja.
 
 Run idf.py reconfigure at the firmware root once to prepare the locked LVGL component.
 python tests/ui/run.py
-python tests/ui/run.py --frames path/to/frames   # optional RGB PPM captures
+python tests/ui/run.py --frames path/to/frames   # market-index, market-heat, settings-overview, clock-charging (PPM)
 """
 import argparse
 import os
@@ -34,7 +34,7 @@ def main():
             print(log.read_text(errors='replace')[-8000:])
             result.check_returncode()
         exe = build / 'bin' / ('ui_check.exe' if os.name == 'nt' else 'ui_check')
-        for scenario in ('placement', 'reload', 'direct', 'delayed', 'configured'):
+        for scenario in ('placement', 'reload', 'direct', 'delayed', 'configured', 'market'):
             # The reload process reads the preceding placement process's NVS blob.
             state = work / ('placement' if scenario == 'reload' else scenario)
             state.mkdir(exist_ok=True)

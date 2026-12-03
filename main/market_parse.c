@@ -1,5 +1,6 @@
 #include "market_parse.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -191,18 +192,44 @@ bool market_quote_parse(char *line, bool sina, const security_t *security, time_
     return true;
 }
 
-/* Bound both recursive cJSON stack depth and the number of small DOM allocations. */
-static bool bounded_json(const char *body, size_t length)
+/* cJSON uses strtod, which also accepts leading zeroes and incomplete fractions. */
+static const char *json_number_end(const char *p, const char *end)
+{
+    if (*p == '-') ++p;
+    if (p == end || !isdigit((unsigned char)*p)) return NULL;
+    if (*p == '0') ++p;
+    else while (p < end && isdigit((unsigned char)*p)) ++p;
+    if (p < end && *p == '.') {
+        if (++p == end || !isdigit((unsigned char)*p)) return NULL;
+        while (p < end && isdigit((unsigned char)*p)) ++p;
+    }
+    if (p < end && (*p == 'e' || *p == 'E')) {
+        ++p;
+        if (p < end && (*p == '+' || *p == '-')) ++p;
+        if (p == end || !isdigit((unsigned char)*p)) return NULL;
+        while (p < end && isdigit((unsigned char)*p)) ++p;
+    }
+    return p == end || strchr(" \r\n\t,]}", *p) ? p : NULL;
+}
+
+/* Bound cJSON stack depth and DOM allocations. Encoded NULs would alias C keys/values. */
+static bool bounded_json(const char *body, size_t length, unsigned token_limit)
 {
     if (!length || length > MARKET_BODY_LIMIT || memchr(body, 0, length)) return false;
-    int depth = 0, tokens = 0;
+    int depth = 0;
+    unsigned tokens = 0;
     bool string = false;
     for (size_t i = 0; i < length; ++i) {
-        char c = body[i];
+        unsigned char c = body[i];
         if (string) {
-            if (c == '\\') ++i;
-            else if (c == '"') string = false;
-            else if ((unsigned char)c < 0x20) return false;
+            if (c == '\\') {
+                if (++i == length) return false;
+                if (body[i] == 'u') {
+                    if (length - i < 5 || !memcmp(body + i + 1, "0000", 4)) return false;
+                    for (int j = 0; j < 4; ++j) if (!isxdigit((unsigned char)body[++i])) return false;
+                }
+            } else if (c == '"') string = false;
+            else if (c < 0x20) return false;
         } else if (c == '"') string = true;
         else if (c == '[' || c == '{') {
             if (++depth > 16) return false;
@@ -210,7 +237,12 @@ static bool bounded_json(const char *body, size_t length)
         } else if (c == ']' || c == '}') {
             if (--depth < 0) return false;
         } else if (c == ',') ++tokens;
-        if (tokens > 4096) return false;
+        else if (c == '-' || isdigit(c)) {
+            const char *end = json_number_end(body + i, body + length);
+            if (!end) return false;
+            i = (size_t)(end - body) - 1;
+        } else if (c < 0x20 && c != '\t' && c != '\r' && c != '\n') return false;
+        if (tokens > token_limit) return false;
     }
     return depth == 0 && !string;
 }
@@ -318,7 +350,7 @@ bool market_chart_parse(const char *body, size_t length, const security_t *secur
                         chart_period_t period, time_t fetched, chart_t *out)
 {
     if (!body || !security || !out || !market_symbol_valid(security->symbol) ||
-        (unsigned)period > PERIOD_MONTH || fetched < CLOCK_FLOOR || !bounded_json(body, length)) return false;
+        (unsigned)period > PERIOD_MONTH || fetched < CLOCK_FLOOR || !bounded_json(body, length, 4096)) return false;
     cJSON *root = cJSON_ParseWithLengthOpts(body, length + 1, NULL, true);
     if (!root) return false;
     const cJSON *code = cJSON_GetObjectItemCaseSensitive(root, "code");
@@ -341,6 +373,122 @@ bool market_chart_parse(const char *body, size_t length, const security_t *secur
             }
             if (!out->count) parse_bars(cJSON_GetObjectItemCaseSensitive(entry, keys[period] + 3), security, out);
         }
+    }
+    cJSON_Delete(root);
+    return out->count != 0;
+}
+
+static bool sector_name_valid(const char *name)
+{
+    if (!name || strnlen(name, DASH_NAME_LEN) == DASH_NAME_LEN) return false;
+    const unsigned char *p = (const unsigned char *)name;
+    bool visible = false;
+    while (*p) {
+        uint32_t cp = *p++, minimum = 0;
+        unsigned extra = 0;
+        if (cp >= 0xf0 && cp <= 0xf4) { cp &= 7; minimum = 0x10000; extra = 3; }
+        else if (cp >= 0xe0 && cp <= 0xef) { cp &= 15; minimum = 0x800; extra = 2; }
+        else if (cp >= 0xc2 && cp <= 0xdf) { cp &= 31; minimum = 0x80; extra = 1; }
+        else if (cp >= 0x80) return false;
+        while (extra--) {
+            if ((*p & 0xc0) != 0x80) return false;
+            cp = (cp << 6) | (*p++ & 63);
+        }
+        if (cp < minimum || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp < 0x20 ||
+            (cp >= 0x7f && cp <= 0x9f) || (cp >= 0x200b && cp <= 0x200f) ||
+            (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2060 && cp <= 0x206f) || cp == 0xfeff) return false;
+        if (cp != ' ' && cp != 0xa0 && cp != 0x3000 && !(cp >= 0x2000 && cp <= 0x200a)) visible = true;
+    }
+    return visible;
+}
+
+/* Borrow names from the bounded DOM until duplicates have been resolved and sorted. */
+typedef struct {
+    const char *code, *name;
+    double change_pct, turnover;
+    time_t asof;
+} sector_candidate_t;
+
+static bool sector_candidate(const cJSON *row, time_t fetched, sector_candidate_t *candidate)
+{
+    if (!cJSON_IsObject(row)) return false;
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "f12"));
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "f14"));
+    double change = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(row, "f3"));
+    double amount = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(row, "f6"));
+    double stamp = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(row, "f124"));
+    if (!code || strlen(code) != 6 || strncmp(code, "BK", 2) || digits(code + 2, 4) < 0 ||
+        !sector_name_valid(name) || !isfinite(change) || !isfinite(amount) || amount < 0 ||
+        !isfinite(stamp) || stamp < CLOCK_FLOOR || stamp >= 4102444800.0 ||
+        stamp > (double)fetched + 120 || stamp != floor(stamp)) return false;
+    *candidate = (sector_candidate_t){code, name, change, amount, (time_t)stamp};
+    return true;
+}
+
+static int sector_rank(const void *left, const void *right)
+{
+    const sector_candidate_t *a = left, *b = right;
+    if (a->turnover != b->turnover) return a->turnover > b->turnover ? -1 : 1;
+    return strcmp(a->code, b->code);
+}
+
+static void sector_rows(const cJSON *rows, time_t fetched, sector_snapshot_t *out)
+{
+    sector_candidate_t candidates[MARKET_SECTOR_ROW_LIMIT];
+    size_t count = 0;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        sector_candidate_t next;
+        if (!sector_candidate(row, fetched, &next)) continue;
+        size_t i = 0;
+        while (i < count && strcmp(candidates[i].code, next.code)) ++i;
+        if (i == count) ++count;
+        else if (next.asof < candidates[i].asof ||
+                 (next.asof == candidates[i].asof && next.turnover <= candidates[i].turnover)) continue;
+        candidates[i] = next;
+    }
+    if (!count) return;
+    /* Turnover resets each trading day. Rank only the latest source day in China. */
+    time_t newest = candidates[0].asof;
+    for (size_t i = 1; i < count; ++i) if (candidates[i].asof > newest) newest = candidates[i].asof;
+    time_t midnight = (newest + CHINA_OFFSET) / 86400 * 86400 - CHINA_OFFSET;
+    size_t same_day = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (candidates[i].asof >= midnight) candidates[same_day++] = candidates[i];
+    }
+    qsort(candidates, same_day, sizeof(candidates[0]), sector_rank);
+    out->count = same_day < DASH_SECTOR_MAX ? same_day : DASH_SECTOR_MAX;
+    out->fetched = fetched;
+    for (size_t i = 0; i < out->count; ++i) {
+        const sector_candidate_t *c = &candidates[i];
+        sector_row_t *r = &out->rows[i];
+        strcpy(r->code, c->code);
+        strcpy(r->name, c->name);
+        r->change_pct = c->change_pct;
+        r->turnover = c->turnover;
+        r->asof = c->asof;
+        if (r->asof > out->asof) out->asof = r->asof;
+    }
+}
+
+bool market_sector_parse(const char *body, size_t length, time_t fetched, sector_snapshot_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    if (!body || length > MARKET_SECTOR_BODY_LIMIT || fetched < CLOCK_FLOOR ||
+        !bounded_json(body, length, 512)) return false;
+    const char *end;
+    cJSON *root = cJSON_ParseWithLengthOpts(body, length, &end, false);
+    if (!root) return false;
+    while (end < body + length && strchr(" \r\n\t", *end)) ++end;
+    const cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    const cJSON *rows = cJSON_GetObjectItemCaseSensitive(data, "diff");
+    double rc = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(root, "rc"));
+    double total = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(data, "total"));
+    int n = cJSON_GetArraySize(rows);
+    if (end == body + length && rc == 0 && cJSON_IsObject(data) && cJSON_IsArray(rows) &&
+        n > 0 && n <= MARKET_SECTOR_ROW_LIMIT && isfinite(total) && total >= n && total == floor(total)) {
+        sector_rows(rows, fetched, out);
     }
     cJSON_Delete(root);
     return out->count != 0;

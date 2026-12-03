@@ -352,8 +352,15 @@ void nvs_close(nvs_handle_t nvs) { staged_size = 0; }
 const char mock_page[] __asm__("_binary_portal_html_start") = "<html></html>";
 const security_t dash_indices[3] = {0};
 void dash_board_time_synced(void) {}
-void dash_config_get(dash_config_t *out) { *out = (dash_config_t){.refresh_sec = 5}; }
-esp_err_t dash_config_replace(const dash_config_t *old, const dash_config_t *next) { return ESP_OK; }
+static dash_config_t dashboard_config = {.revision = 1, .refresh_sec = 5};
+void dash_config_get(dash_config_t *out) { *out = dashboard_config; }
+esp_err_t dash_config_replace(const dash_config_t *old, const dash_config_t *next)
+{
+    if (old && old->revision != dashboard_config.revision) return ESP_ERR_INVALID_STATE;
+    dashboard_config = *next;
+    ++dashboard_config.revision;
+    return ESP_OK;
+}
 void dash_data_refresh(void) {}
 bool dash_quote_get(const char *sym, quote_t *out) { return false; }
 bool dash_lookup(const char *sym, char hex[129], double *price, time_t *ts) { return false; }

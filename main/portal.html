@@ -15,8 +15,10 @@ a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.ch
 <p class="hint" id="searchMsg" role="status"></p><div class="choices" id="candidates"></div></form>
 <form id="securityForm"><div class="row"><label>市场<select id="market"><option value="sh">沪 · 上海</option><option value="sz">深 · 深圳</option></select></label><label>品种<select id="kind"><option>股票</option><option>指数</option><option>ETF</option><option>转债</option></select></label><label>六位代码<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label></div>
 <label>名称或别名<input id="alias" maxlength="63" required></label><p id="preview" class="price" role="status"></p>
-<div class="row"><button class="primary" id="applySecurity">加入并同步</button><button id="draftSecurity">加入草稿</button><button type="button" id="lookup">预览</button><button type="button" id="cancelEdit" hidden>取消编辑</button></div></form>
-<div class="actions row"><button id="saveWatch">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div></fieldset><p class="feedback" id="watchMsg" role="status"></p></section>
+<div class="row"><button class="primary" id="applySecurity" aria-describedby="watchSyncHelp">加入并同步</button><button id="draftSecurity" aria-describedby="draftHelp">加入草稿</button><button type="button" id="lookup" aria-describedby="quoteHelp">查看报价</button><button type="button" id="cancelEdit" hidden>取消编辑</button></div>
+<p class="hint"><span id="quoteHelp">点「查看报价」可核对价格和行情时间。</span><span id="draftHelp">草稿仅保留在当前页，刷新会丢失未同步的修改。</span></p></form>
+<div class="actions row"><button id="saveWatch" aria-describedby="watchSyncHelp">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div>
+<p id="watchSyncHelp" class="hint">两个带「同步」的按钮都会把整份名单按当前顺序写入设备。</p></fieldset><p class="feedback" id="watchMsg" role="status"></p></section>
 <section id="settings"><h2>设备设置</h2><form id="configForm"><div id="fields"></div><div class="actions row"><button class="primary">保存设置</button><button type="button" id="reloadSettings">重新读取设置</button></div><p class="feedback" id="configMsg" role="status"></p></form></section>
 <section><details><summary>导入年度休市日历</summary><form id="calendarForm"><label>年份<input id="year" type="number" min="2027" max="2099" step="1" placeholder="2027" required></label><label>交易所公告中的全年休市日期<textarea id="dates" rows="4" maxlength="4700" required placeholder="每行一个 YYYY-MM-DD，也可用逗号分隔"></textarea></label><p>导入后会替换该年份的日历。周六、周日自动休市，其余未列出的工作日按交易日处理。</p><button class="primary">导入完整年度日历</button><p id="calendarMsg" class="feedback" role="status"></p></form></details></section>
 </div><section id="wifi" hidden><h2>无线网络</h2><p id="wifiInfo" role="status"></p><button id="setup" hidden>开启配网热点</button>
@@ -38,7 +40,7 @@ const fieldSpecs = [
   ['edge', '固定方向', ['按键在上', '按键在左', '按键在右', '按键在下']],
   ...[['top','按键在上'], ['left','按键在左'], ['right','按键在右']].map(([key, label]) =>
     [key, `换边选页 · ${label}`, ['时钟', '大盘', '自选']]),
-  ['refresh', '盘中行情刷新', [[5,'5 秒'],[10,'10 秒'],[30,'30 秒']]],
+  ['refresh', '盘中行情刷新', [1, 3, 5, 10, 30].map(seconds => [seconds, `${seconds} 秒`])],
   ['source', '快照来源', ['自动切换','腾讯','新浪']],
   ['green', '涨跌配色', ['红涨绿跌','绿涨红跌']],
   ['sort', '自选排序', ['手动顺序','涨幅降序']],

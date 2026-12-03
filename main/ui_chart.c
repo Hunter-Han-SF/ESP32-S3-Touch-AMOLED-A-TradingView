@@ -11,9 +11,10 @@
 
 /* Rasterize once per changed data product. Scrolling a chart or moving the
  * cursor then costs one image blit instead of hundreds of LVGL draw tasks. */
-enum { W = 400, H = 102, WINDOW = 60, GRID = 0x35353d, PAPER = 0x141419,
-       TEXT = 0xf2f2f4, MUTED = 0xb3b4bf, GOLD = 0xf0b90b, RED = 0xf6465d,
-       GREEN = 0x0ecb81, BLUE = 0x71bfff, VIOLET = 0xd297ff };
+LV_FONT_DECLARE(dash_caption_font);
+enum { W = D_CHART_PLOT_W, H = D_CHART_PLOT_H, WINDOW = 60, GRID = D_RULE, PAPER = D_SURFACE,
+       TEXT = D_FG, MUTED = D_MUTED, GOLD = D_AMBER, RED = D_RED,
+       GREEN = D_GREEN, BLUE = D_BLUE, VIOLET = D_VIOLET };
 static const char *const periods[] = {"分时", "日K", "周K", "月K"};
 static const unsigned windows[] = {5, 10, 20};
 static const unsigned ma_colors[] = {GOLD, BLUE, VIOLET};
@@ -23,7 +24,7 @@ struct ui_chart {
     security_t security;
     chart_period_t period;
     lv_image_dsc_t image;
-    lv_obj_t *plot, *title, *caption, *left, *mid, *right, *legend[3], *vx, *hy;
+    lv_obj_t *plot, *title, *date, *caption, *left, *mid, *right, *legend[3], *vx, *hy;
     uint16_t pixels[W * H];
     int16_t xs[DASH_POINTS_MAX], ys[DASH_POINTS_MAX];
     double ma[3][WINDOW], vwap[DASH_POINTS_MAX], lo, hi, previous;
@@ -192,6 +193,13 @@ static void render(ui_chart_t *c)
         int y = y_value(c, c->previous);
         for (int x = 0; x < W - 4; x += 8) line(c, x, y, x + 3, y, rgb(MUTED));
     }
+    bool shade_index = minute && c->security.kind == ASSET_INDEX;
+    uint16_t wash[H];
+    if (shade_index) {
+        lv_color_t cyan = lv_color_hex(D_CYAN), paper = lv_color_hex(PAPER);
+        for (int y = 0; y < H; ++y)
+            wash[y] = lv_color_to_u16(lv_color_mix(cyan, paper, (lv_opa_t)(6 + 45 * (H - 1 - y) / (H - 1))));
+    }
     int span = c->after_hours ? 274 : 240;
     int last_minute = -10;
     if (c->after_hours) line(c, 242 * (W - 1) / span, 0, 242 * (W - 1) / span, H - 1, rgb(GRID));
@@ -203,9 +211,20 @@ static void render(ui_chart_t *c)
             int m = intraday_minute(p->stamp);
             int x = c->xs[i] = slot(m) * (W - 1) / span;
             bool consecutive = m == last_minute + 1 || (last_minute == 690 && m == 780);
-            if (i && c->xs[i - 1] >= 0 && consecutive && !(last_minute == 900 && m > 900))
-                line(c, c->xs[i - 1], c->ys[i - 1], x, y, rgb(BLUE));
-            else line(c, x, y, x + 1, y, rgb(BLUE));
+            bool join = i && c->xs[i - 1] >= 0 && consecutive && !(last_minute == 900 && m > 900);
+            int x0 = join ? c->xs[i - 1] : x, y0 = join ? c->ys[i - 1] : y;
+            if (shade_index) {
+                for (int col = x0; col <= x; ++col) {
+                    int top = x > x0 ? y0 + (y - y0) * (col - x0) / (x - x0) : y;
+                    for (int row = top + 1; row < H; ++row) {
+                        uint16_t *pixel = &c->pixels[row * W + col];
+                        if (*pixel == bg) *pixel = wash[row];
+                    }
+                }
+            }
+            uint16_t stroke = rgb(shade_index ? D_CYAN : BLUE);
+            line(c, x0, y0, x, y, stroke);
+            if (shade_index) line(c, x0, y0 + 1, x, y + 1, stroke);
             if (price_ok(c->vwap[i])) {
                 int avg_y = y_value(c, c->vwap[i]);
                 if (i && c->xs[i - 1] >= 0 && price_ok(c->vwap[i - 1]) && m == last_minute + 1 && m != 901)
@@ -301,6 +320,7 @@ static void describe(ui_chart_t *c)
     bool minute = c->period == PERIOD_MINUTE;
     bool probing = c->probe >= 0;
     bool candles = !minute && c->valid_points && !probing;
+    visibility(c->date, minute && c->valid_points && !probing);
     for (int n = 0; n < 3; n++) visibility(c->legend[n], candles);
     visibility(c->mid, !candles);
     visibility(c->caption, !candles);
@@ -313,7 +333,11 @@ static void describe(ui_chart_t *c)
     const chart_point_t *first = &s->points[c->first], *last = &s->points[s->count - 1];
     int digits = c->security.kind == ASSET_ETF || c->security.kind == ASSET_BOND ? 3 : 2;
     if (minute) {
-        snprintf(a, sizeof(a), "%s分时  %s", !strcmp(c->security.symbol, "sh000001") ? "上证" : (c->security.kind == ASSET_INDEX ? "指数" : ""), s->date);
+        snprintf(a, sizeof(a), "%s分时", !strcmp(c->security.symbol, "sh000001") ? "上证" : (c->security.kind == ASSET_INDEX ? "指数" : ""));
+        int d = date_number(s->date);
+        char day[24];
+        if (d) snprintf(day, sizeof(day), "%04d-%02d-%02d", d / 10000, d / 100 % 100, d % 100);
+        label_text(c->date, d ? day : s->date);
         label_text(c->left, "09:30"); label_text(c->mid, "11:30/13:00");
         label_text(c->right, c->after_hours ? "盘后15:30" : "15:00");
         if (price_ok(c->previous)) snprintf(b, sizeof(b), "昨收虚线 %.*f", digits, c->previous);
@@ -361,17 +385,21 @@ void ui_chart_mount(ui_chart_t *c, lv_obj_t *parent, int y,
     c->security = *security;
     lv_obj_t *card = block(parent, 0, y, W + 24, UI_CHART_HEIGHT, PAPER);
     lv_obj_set_style_radius(card, 10, 0);
-    c->title = text_at(card, 12, 3, W, TEXT, LV_TEXT_ALIGN_LEFT);
+    c->title = text_at(card, D_CHART_PLOT_X, 3, W, TEXT, LV_TEXT_ALIGN_LEFT);
+    c->date = text_at(card, W - 120, 7, 132, MUTED, LV_TEXT_ALIGN_RIGHT);
     c->plot = lv_image_create(card);
-    lv_obj_set_pos(c->plot, 12, 34);
+    lv_obj_set_pos(c->plot, D_CHART_PLOT_X, D_CHART_PLOT_Y);
     lv_image_set_src(c->plot, &c->image);
-    c->vx = block(card, 12, 34, 1, H, TEXT);
-    c->hy = block(card, 12, 34, W, 1, TEXT);
+    c->vx = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, 1, H, TEXT);
+    c->hy = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, W, 1, TEXT);
     visibility(c->vx, false); visibility(c->hy, false);
     c->left = text_at(card, 12, 137, 128, MUTED, LV_TEXT_ALIGN_LEFT);
     c->mid = text_at(card, 131, 137, 162, MUTED, LV_TEXT_ALIGN_CENTER);
     c->right = text_at(card, 280, 137, 132, MUTED, LV_TEXT_ALIGN_RIGHT);
     c->caption = text_at(card, 12, 164, W, MUTED, LV_TEXT_ALIGN_LEFT);
+    lv_obj_t *small[] = {c->date, c->left, c->mid, c->right, c->caption};
+    for (size_t i = 0; i < sizeof(small) / sizeof(small[0]); ++i)
+        lv_obj_set_style_text_font(small[i], &dash_caption_font, 0);
     for (int n = 0; n < 3; n++) c->legend[n] = text_at(card, 10 + n * 136, 164, 136, ma_colors[n], LV_TEXT_ALIGN_LEFT);
     ui_chart_set_period(c, period);
 }
@@ -441,8 +469,8 @@ bool ui_chart_probe(ui_chart_t *c, int screen_x)
     if (best < 0) return false;
     if (c->probe != best) {
         c->probe = best;
-        lv_obj_set_x(c->vx, 12 + c->xs[best]);
-        lv_obj_set_y(c->hy, 34 + c->ys[best]);
+        lv_obj_set_x(c->vx, D_CHART_PLOT_X + c->xs[best]);
+        lv_obj_set_y(c->hy, D_CHART_PLOT_Y + c->ys[best]);
         visibility(c->vx, true); visibility(c->hy, true);
         describe(c);
     }

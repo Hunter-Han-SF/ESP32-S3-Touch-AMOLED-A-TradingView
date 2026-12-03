@@ -15,7 +15,7 @@ SDK_HEADERS = (
 CASES = ('first-setup', 'manual-reconfigure', 'saved-offline', 'radio-start-failure',
          'short-blob', 'oversized-blob', 'unterminated-ssid', 'unterminated-password',
          'invalid-password', 'open-router', 'pin-zero', 'pin-maximum', 'late-ap-address',
-         'phone-handoff', 'lost-handoff-ack', 'expired-handoff', 'numeric-handoff', 'scan-list', 'search-api',
+         'phone-handoff', 'lost-handoff-ack', 'expired-handoff', 'numeric-handoff', 'scan-list', 'search-api', 'refresh-api',
          'candidate-retry', 'candidate-retry-limits', 'candidate-retry-deadline')
 
 
