@@ -53,8 +53,10 @@ def write_table(out, name, chars, face, missing_mask):
         width = height = 0
         offset = len(data)
         # Quantize before trimming so offsets and bounds describe visible pixels.
-        image = Image.frombytes("L", mask.size, pixels).point(lambda v: (v * 15 + 127) // 255)
-        bounds = image.getbbox()
+        bounds = None
+        if mask.size[0] and mask.size[1]:
+            image = Image.frombytes("L", mask.size, pixels).point(lambda v: (v * 15 + 127) // 255)
+            bounds = image.getbbox()
         if bounds:
             image = image.crop(bounds)
             width, height = image.size

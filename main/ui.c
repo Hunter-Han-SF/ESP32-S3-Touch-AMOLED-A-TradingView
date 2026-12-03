@@ -25,6 +25,13 @@ LV_FONT_DECLARE(dash_caption_font);
 #else
 #define BIG &dash_font
 #endif
+#if LV_FONT_MONTSERRAT_28
+#define HERO_NUM &lv_font_montserrat_28
+#elif LV_FONT_MONTSERRAT_24
+#define HERO_NUM &lv_font_montserrat_24
+#else
+#define HERO_NUM &dash_font
+#endif
 #if LV_FONT_MONTSERRAT_24
 #define NUMBER &lv_font_montserrat_24
 #else
@@ -32,8 +39,10 @@ LV_FONT_DECLARE(dash_caption_font);
 #endif
 
 enum { WIDTH = D_BODY_W, BG = D_BG, CARD = D_SURFACE, SELECT = 0x302b1a, FG = D_FG,
-       GRAY = D_MUTED, GOLD = D_AMBER, RED = D_RED, GREEN = D_GREEN };
-static const char *const pages[] = {"时钟", "大盘", "自选", "设置", "证券详情"};
+       GRAY = D_MUTED, GOLD = D_AMBER, RED = D_RED, GREEN = D_GREEN, EST_BG = 0x2d2618 };
+static const char *const pages[] = {"时钟", "大盘", "自选", "持仓", "设置", "证券详情"};
+static const char *const pf_sort_names[] = {"排序 · 市值 ↓", "排序 · 浮盈% ↓", "排序 · 今日 ↓", "排序 · 手动顺序"};
+static const char *const pf_col_names[] = {"列 · 浮动盈亏", "列 · 当日盈亏", "列 · 市值占比"};
 static const char *const periods[] = {"分时", "日K", "周K", "月K"};
 static const char *const edges[] = {"按键在上", "按键在左", "按键在右", "按键在下"};
 static const struct { const char *name, *help; } modes[] = {
@@ -47,21 +56,35 @@ static const char *const weekdays[] = {"日", "一", "二", "三", "四", "五",
 
 typedef enum { M_NONE, M_PAIR, M_MODE, M_EDGE, M_CONFIRM, M_MAP_TOP, M_MAP_LEFT,
     M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_SORT, M_TEST, M_FIRST_SETUP } menu_t;
+typedef enum { PF_SORT_MV, PF_SORT_PNL, PF_SORT_DAY, PF_SORT_MANUAL } pf_sort_t;
+typedef enum { PF_COL_PNL, PF_COL_DAY, PF_COL_VAL } pf_col_t;
 typedef enum { A_NONE, A_BACK, A_REFRESH, A_SETUP, A_MARKET, A_PAIR, A_CHART, A_SHOW_INDEX, A_SHOW_HEAT,
-    A_NAV = 10, A_INDEX = 20, A_PERIOD = 30, A_MENU = 40, A_CHOICE = 70, A_STOCK = 100,
-    A_TARGET = 130, A_SECTOR = 150 } action_t;
+    A_PF_PRIV, A_PF_SORT, A_PF_COL,
+    A_NAV = 20, A_INDEX = 30, A_PERIOD = 40, A_MENU = 50, A_CHOICE = 80, A_STOCK = 110,
+    A_TARGET = 140, A_SECTOR = 160, A_POS = 180 } action_t;
 typedef enum { TOUCH_TAP, TOUCH_VERTICAL, TOUCH_HORIZONTAL, TOUCH_PROBE, TOUCH_CANCEL } gesture_t;
 typedef struct {
     lv_obj_t *box, *name, *code, *price, *pct;
     security_t security;
 } row_t;
 typedef struct {
-    lv_obj_t *title, *status, *body, *footer, *nav[4], *hint, *toolbar;
+    lv_obj_t *box, *name, *est, *sub, *price, *cost, *v1, *v2;
+    security_t security;
+} pos_row_t;
+typedef struct {
+    lv_obj_t *title, *status, *body, *footer, *nav[DASH_TOP_PAGES], *hint, *toolbar;
     lv_obj_t *big, *date, *weekday, *stage, *quote_date, *breadth;
     lv_obj_t *market_marker[2], *breadth_count[3], *breadth_bar[3];
     lv_obj_t *heat_tiles[DASH_SECTOR_MAX], *heat_names[DASH_SECTOR_MAX], *heat_changes[DASH_SECTOR_MAX];
     lv_obj_t *heat_info, *heat_empty, *heat_retry;
     lv_obj_t *index_px[3], *index_pct[3], *index_time[3];
+    lv_obj_t *pf_hero, *pf_title, *pf_priv_btn, *pf_priv_lbl, *pf_mv, *pf_day_val, *pf_pnl_val, *pf_meta;
+    lv_obj_t *pf_alloc_bg, *pf_alloc[DASH_POS_MAX];
+    lv_obj_t *pf_sort_btn, *pf_sort_lbl, *pf_col_btn, *pf_col_lbl;
+    lv_obj_t *pf_empty, *pf_empty_sub, *pf_empty_btn;
+    pos_row_t pf_rows[DASH_POS_MAX];
+    unsigned pf_row_count;
+    lv_obj_t *det_pos_card, *det_pos_val[3];
     lv_obj_t *chg, *src_time, *get_time, *chart_time, *fields[6], *book, *book_px[10], *book_size[10], *tabs[4];
     lv_obj_t *options[M_TEST + 1], *netline, *ap, *address, *code, *qr, *confirm, *test_status, *target[9];
     char qr_value[72];
@@ -71,6 +94,7 @@ typedef struct {
 
 typedef struct {
     dash_config_t cfg, fresh, edit;
+    dash_portfolio_t pf, pf_fresh, pf_edit;
     network_status_t net;
     lv_obj_t *screen, *frame, *surface;
     ui_chart_t *chart;
@@ -78,22 +102,30 @@ typedef struct {
     page_t page, origin;
     menu_t menu;
     chart_period_t period;
+    pf_sort_t pf_sort;
+    pf_col_t pf_col;
     security_t selected;
     key_edge_t edge, pending_edge, preview_from;
     bool awake, touched, block_touch, pending, may_map, auto_home;
     bool refresh_due, scroll_restore, wake_edge, edge_touched, first_wifi_notice, heat_page, marker_fading;
+    bool pf_dirty, pf_rendered_online;
     uint32_t active_tick, release_tick, refresh_tick, preview_tick, message_tick, market_page_tick;
+    uint64_t pf_quote_gen;
+    uint32_t pf_rendered_rev, pf_rendered_cfg_rev;
     sector_snapshot_t sectors;
     char selected_sector[sizeof(((sector_row_t *)0)->code)];
-    int scroll[5], menu_scroll, start_scroll, target, tap_action;
+    int scroll[PAGE_DETAIL + 1], menu_scroll, start_scroll, target, tap_action;
     lv_point_t down;
     uint32_t down_tick;
     gesture_t gesture;
-    char message[64], anchor[10];
-    int anchor_offset, next_target;
+    char message[64], anchor[10], pf_anchor[10];
+    int anchor_offset, pf_anchor_offset, next_target;
     quote_t watch_q[DASH_WATCH_MAX];
     bool watch_valid[DASH_WATCH_MAX];
     uint8_t order[DASH_WATCH_MAX];
+    quote_t pf_q[DASH_POS_MAX];
+    bool pf_valid[DASH_POS_MAX];
+    uint8_t pf_order[DASH_POS_MAX];
 } ui_t;
 static ui_t *u;
 
@@ -145,8 +177,16 @@ static void ink(lv_obj_t *o, unsigned color)
 
 static void visible(lv_obj_t *o, bool show)
 {
-    if (show) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (!o) return;
+    bool hidden = lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (show && hidden) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else if (!show && !hidden) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void set_bar_geom(lv_obj_t *o, int x, int w)
+{
+    if (lv_obj_get_x(o) != x) lv_obj_set_x(o, x);
+    if (lv_obj_get_width(o) != w) lv_obj_set_width(o, w);
 }
 
 static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, unsigned fill, int action)
@@ -259,6 +299,56 @@ static void compact_amount(char *out, size_t cap, double v, const char *unit)
     else snprintf(out, cap, "%.0f%s", v, unit);
 }
 
+static void format_grouped(char *out, size_t cap, double v, int decimals, bool force_sign)
+{
+    if (!isfinite(v)) { snprintf(out, cap, "—"); return; }
+    double a = fabs(v);
+    char raw[48];
+    snprintf(raw, sizeof(raw), "%.*f", decimals, a);
+    char *dot = strchr(raw, '.');
+    size_t int_len = dot ? (size_t)(dot - raw) : strlen(raw);
+    char buf[64];
+    size_t pos = 0;
+    if (v < -1e-6) buf[pos++] = '-';
+    else if (force_sign) buf[pos++] = '+';
+    for (size_t i = 0; i < int_len && pos + 2 < sizeof(buf); ++i) {
+        if (i && (int_len - i) % 3 == 0) buf[pos++] = ',';
+        buf[pos++] = raw[i];
+    }
+    if (dot) {
+        size_t rem = strlen(dot);
+        if (pos + rem < sizeof(buf)) { memcpy(buf + pos, dot, rem); pos += rem; }
+    }
+    buf[pos] = 0;
+    snprintf(out, cap, "%s", buf);
+}
+
+static void format_compact_money(char *out, size_t cap, double v, bool force_sign)
+{
+    if (!isfinite(v)) { snprintf(out, cap, "—"); return; }
+    double a = fabs(v);
+    const char *sign = v < -1e-6 ? "-" : (force_sign ? "+" : "");
+    if (a >= 1e6) snprintf(out, cap, "%s%.1f万", sign, a / 1e4);
+    else if (a >= 1e5) snprintf(out, cap, "%s%.2f万", sign, a / 1e4);
+    else format_grouped(out, cap, v, a >= 1000.0 ? 0 : 2, force_sign);
+}
+
+static const char *unit_label(asset_kind_t kind)
+{
+    return kind == ASSET_ETF ? "份" : kind == ASSET_BOND ? "张" : "股";
+}
+
+static const position_t *find_position(const char *symbol)
+{
+    if (!symbol || !symbol[0]) return NULL;
+    for (int i = 0; i < u->pf.count; ++i) {
+        if (!strcmp(u->pf.items[i].security.symbol, symbol)) return &u->pf.items[i];
+    }
+    return NULL;
+}
+
+static void sync_portfolio(void);
+
 static void notify(const char *msg)
 {
     snprintf(u->message, sizeof(u->message), "%s", msg);
@@ -306,6 +396,12 @@ static void remember_scroll(void)
     if (u->page == PAGE_WATCH && (unsigned)(y / 64) < u->w.row_count) {
         snprintf(u->anchor, sizeof(u->anchor), "%s", u->w.rows[y / 64].security.symbol);
         u->anchor_offset = y % 64;
+    } else if (u->page == PAGE_PORTFOLIO && y >= 156 && (unsigned)((y - 156) / 64) < u->w.pf_row_count) {
+        int slot = (y - 156) / 64;
+        snprintf(u->pf_anchor, sizeof(u->pf_anchor), "%s", u->w.pf_rows[slot].security.symbol);
+        u->pf_anchor_offset = (y - 156) % 64;
+    } else if (u->page == PAGE_PORTFOLIO) {
+        u->pf_anchor[0] = 0;
     }
 }
 
@@ -563,6 +659,335 @@ static void watch_update(void)
     u->scroll_restore = false;
 }
 
+static void portfolio_page(void)
+{
+    widgets_t *w = &u->w;
+    u->pf_dirty = true;
+    if (!u->pf.count) {
+        w->pf_empty = label(w->body, 0, 74, WIDTH, "暂无持仓记录", D_FG);
+        lv_obj_set_style_text_align(w->pf_empty, LV_TEXT_ALIGN_CENTER, 0);
+        w->pf_empty_sub = caption(w->body, 20, 114, WIDTH - 40, "手机连同一 Wi-Fi 打开看板地址录入持仓", D_MUTED);
+        lv_obj_set_style_text_align(w->pf_empty_sub, LV_TEXT_ALIGN_CENTER, 0);
+        w->pf_empty_btn = button(w->body, (WIDTH - 248) / 2, 162, 248, 50, "查看手机管理地址", A_PAIR, true);
+        return;
+    }
+    w->pf_hero = box(w->body, 0, 0, WIDTH, 112, D_SURFACE, A_NONE);
+    lv_obj_set_style_radius(w->pf_hero, 12, 0);
+    w->pf_title = caption(w->pf_hero, 12, 7, 300, "持仓总市值", D_MUTED);
+    w->pf_priv_btn = box(w->pf_hero, WIDTH - 78, 5, 66, 26, D_SURFACE_ALT, A_PF_PRIV);
+    lv_obj_set_style_radius(w->pf_priv_btn, 13, 0);
+    lv_obj_set_style_border_width(w->pf_priv_btn, 1, 0);
+    lv_obj_set_style_border_color(w->pf_priv_btn, lv_color_hex(D_RULE), 0);
+    w->pf_priv_lbl = caption(w->pf_priv_btn, 0, 2, 64, "隐藏", D_MUTED);
+    lv_obj_set_style_text_align(w->pf_priv_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    w->pf_mv = label(w->pf_hero, 12, 31, 208, "", D_FG);
+    numeric(w->pf_mv, HERO_NUM);
+    w->pf_day_val = caption(w->pf_hero, 220, 38, WIDTH - 232, "", D_MUTED);
+    lv_obj_set_style_text_align(w->pf_day_val, LV_TEXT_ALIGN_RIGHT, 0);
+    box(w->pf_hero, 12, 68, WIDTH - 24, 1, D_RULE, A_NONE);
+    w->pf_pnl_val = caption(w->pf_hero, 12, 74, 248, "", D_MUTED);
+    w->pf_meta = caption(w->pf_hero, 260, 74, WIDTH - 272, "", D_MUTED);
+    lv_obj_set_style_text_align(w->pf_meta, LV_TEXT_ALIGN_RIGHT, 0);
+    w->pf_alloc_bg = box(w->pf_hero, 12, 101, WIDTH - 24, 4, D_RULE, A_NONE);
+    lv_obj_set_style_radius(w->pf_alloc_bg, 2, 0);
+    for (int i = 0; i < DASH_POS_MAX; ++i) {
+        w->pf_alloc[i] = box(w->pf_hero, 12, 101, 1, 4, D_RULE, A_NONE);
+        lv_obj_set_style_radius(w->pf_alloc[i], 0, 0);
+        visible(w->pf_alloc[i], false);
+    }
+
+    w->pf_sort_btn = box(w->body, 0, 118, 174, 32, D_SURFACE_ALT, A_PF_SORT);
+    lv_obj_set_style_radius(w->pf_sort_btn, 8, 0);
+    lv_obj_set_style_border_width(w->pf_sort_btn, 1, 0);
+    lv_obj_set_style_border_color(w->pf_sort_btn, lv_color_hex(D_RULE), 0);
+    w->pf_sort_lbl = caption(w->pf_sort_btn, 10, 5, 154, pf_sort_names[u->pf_sort], D_AMBER);
+
+    w->pf_col_btn = box(w->body, WIDTH - 174, 118, 174, 32, D_SURFACE_ALT, A_PF_COL);
+    lv_obj_set_style_radius(w->pf_col_btn, 8, 0);
+    lv_obj_set_style_border_width(w->pf_col_btn, 1, 0);
+    lv_obj_set_style_border_color(w->pf_col_btn, lv_color_hex(D_RULE), 0);
+    w->pf_col_lbl = caption(w->pf_col_btn, 10, 5, 154, pf_col_names[u->pf_col], D_BLUE);
+    lv_obj_set_style_text_align(w->pf_col_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+}
+
+static void create_pos_row(pos_row_t *r, unsigned slot)
+{
+    r->box = box(u->w.body, 0, 156 + (int)slot * 64, WIDTH, 60, D_SURFACE_ALT, A_POS + (int)slot);
+    lv_obj_set_style_radius(r->box, 10, 0);
+    r->name = label(r->box, 10, 5, 170, "", D_FG);
+    lv_label_set_long_mode(r->name, LV_LABEL_LONG_MODE_DOTS);
+    r->est = caption(r->box, 152, 7, 24, "估", D_AMBER);
+    lv_obj_set_style_bg_color(r->est, lv_color_hex(EST_BG), 0);
+    lv_obj_set_style_bg_opa(r->est, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(r->est, 4, 0);
+    lv_obj_set_style_text_align(r->est, LV_TEXT_ALIGN_CENTER, 0);
+    visible(r->est, false);
+    r->sub = caption(r->box, 10, 34, 172, "", D_MUTED);
+    r->price = label(r->box, 184, 3, 110, "", D_FG);
+    numeric(r->price, NUMBER);
+    lv_obj_set_style_text_align(r->price, LV_TEXT_ALIGN_RIGHT, 0);
+    r->cost = caption(r->box, 184, 34, 110, "", D_MUTED);
+    lv_obj_set_style_text_align(r->cost, LV_TEXT_ALIGN_RIGHT, 0);
+    r->v1 = label(r->box, 298, 3, 116, "", D_FG);
+    numeric(r->v1, NUMBER);
+    lv_obj_set_style_text_align(r->v1, LV_TEXT_ALIGN_RIGHT, 0);
+    r->v2 = caption(r->box, 298, 34, 116, "", D_MUTED);
+    lv_obj_set_style_text_align(r->v2, LV_TEXT_ALIGN_RIGHT, 0);
+}
+
+static double portfolio_sort_key(int i, const double *mv, const double *pnl_pct, const double *day_pnl)
+{
+    switch (u->pf_sort) {
+    case PF_SORT_MV: return isfinite(mv[i]) ? mv[i] : -1e30;
+    case PF_SORT_PNL: return isfinite(pnl_pct[i]) ? pnl_pct[i] : -1e30;
+    case PF_SORT_DAY: return isfinite(day_pnl[i]) ? day_pnl[i] : -1e30;
+    default: return (double)(-i);
+    }
+}
+
+static void portfolio_update(time_t now)
+{
+    widgets_t *w = &u->w;
+    int count = u->pf.count;
+    if (!count || !w->pf_hero) return;
+    /* O(1) idle fast-path: skip mutex loops, formatting and layout when nothing changed. */
+    uint64_t qgen = dash_quotes_generation();
+    if (!u->pf_dirty && !u->scroll_restore && qgen == u->pf_quote_gen &&
+        u->pf.revision == u->pf_rendered_rev && u->cfg.revision == u->pf_rendered_cfg_rev &&
+        u->net.online == u->pf_rendered_online) return;
+    u->pf_dirty = false;
+    u->pf_quote_gen = qgen;
+    u->pf_rendered_rev = u->pf.revision;
+    u->pf_rendered_cfg_rev = u->cfg.revision;
+    u->pf_rendered_online = u->net.online;
+
+    if (!u->scroll_restore) remember_scroll();
+    time_t newest_asof = 0;
+    int64_t latest_day = 0;
+    for (int i = 0; i < count; ++i) {
+        u->pf_valid[i] = dash_quote_get(u->pf.items[i].security.symbol, &u->pf_q[i]) &&
+                         isfinite(u->pf_q[i].price) && u->pf_q[i].price > 0;
+        if (u->pf_valid[i]) {
+            int64_t day = (u->pf_q[i].asof + 28800) / 86400;
+            if (day > latest_day) latest_day = day;
+            if (u->pf_q[i].asof > newest_asof) newest_asof = u->pf_q[i].asof;
+        }
+    }
+    bool preopen_stale = false;
+    const char *stage = dash_market_stage(now);
+    if (now >= 1577836800 && latest_day > 0 && stage && !strcmp(stage, "开市前")) {
+        if ((now + 28800) / 86400 > latest_day) preopen_stale = true;
+    }
+
+    double mv[DASH_POS_MAX], pnl[DASH_POS_MAX], pnl_pct[DASH_POS_MAX], day_pnl[DASH_POS_MAX], day_pct[DASH_POS_MAX];
+    bool day_ok[DASH_POS_MAX], is_est[DASH_POS_MAX];
+    double total_mv = 0, total_pnl = 0, total_cost_pos = 0, total_day_pnl = 0, total_prev_base = 0;
+    int valid_count = 0, day_valid_count = 0;
+    bool any_est = false;
+    for (int i = 0; i < count; ++i) {
+        const position_t *it = &u->pf.items[i];
+        double cost = (double)it->cost_milli / (double)DASH_COST_SCALE;
+        double shares = (double)it->shares;
+        mv[i] = pnl[i] = pnl_pct[i] = day_pnl[i] = day_pct[i] = NAN;
+        day_ok[i] = false;
+        is_est[i] = latest_day > 0 && it->updated_at > 0 &&
+                    ((it->updated_at + 28800) / 86400) == latest_day &&
+                    ((it->updated_at + 28800) % 86400) >= (9 * 3600 + 15 * 60);
+        if (is_est[i]) any_est = true;
+        if (u->pf_valid[i]) {
+            const quote_t *q = &u->pf_q[i];
+            mv[i] = q->price * shares;
+            pnl[i] = (q->price - cost) * shares;
+            if (cost > 0) pnl_pct[i] = (q->price - cost) * 100.0 / cost;
+            ++valid_count;
+            total_mv += mv[i];
+            total_pnl += pnl[i];
+            if (cost > 0) total_cost_pos += cost * shares;
+            int64_t qday = (q->asof + 28800) / 86400;
+            if (!preopen_stale && qday == latest_day && isfinite(q->previous) && q->previous > 0) {
+                day_ok[i] = true;
+                day_pnl[i] = (q->price - q->previous) * shares;
+                day_pct[i] = (q->price - q->previous) * 100.0 / q->previous;
+                total_day_pnl += day_pnl[i];
+                total_prev_base += q->previous * shares;
+                ++day_valid_count;
+            }
+        }
+    }
+
+    for (int i = 0; i < count; ++i) {
+        int j = i;
+        double key = portfolio_sort_key(i, mv, pnl_pct, day_pnl);
+        while (u->pf_sort != PF_SORT_MANUAL && j > 0) {
+            int prev = u->pf_order[j - 1];
+            double other = portfolio_sort_key(prev, mv, pnl_pct, day_pnl);
+            if (other >= key) break;
+            u->pf_order[j] = prev;
+            --j;
+        }
+        u->pf_order[j] = (uint8_t)i;
+    }
+
+    bool priv = u->pf.privacy_mask;
+    double cash = (double)u->pf.cash_cent / 100.0;
+    double total_asset = total_mv + cash;
+    double weight_base = cash > 0 ? total_asset : total_mv;
+
+    if (cash > 0 && total_asset > 0) print(w->pf_title, "持仓总市值 · 仓位 %.1f%%", total_mv * 100.0 / total_asset);
+    else text(w->pf_title, "持仓总市值");
+    text(w->pf_priv_lbl, priv ? "显示" : "隐藏");
+    ink(w->pf_priv_lbl, priv ? D_BLUE : D_MUTED);
+    lv_color_t border_c = lv_color_hex(priv ? D_BLUE : D_RULE);
+    if (!lv_color_eq(lv_obj_get_style_border_color(w->pf_priv_btn, 0), border_c))
+        lv_obj_set_style_border_color(w->pf_priv_btn, border_c, 0);
+
+    if (priv) text(w->pf_mv, "****");
+    else if (valid_count > 0) {
+        char mvbuf[40];
+        format_grouped(mvbuf, sizeof(mvbuf), total_mv, 2, false);
+        text(w->pf_mv, mvbuf);
+    } else text(w->pf_mv, "—");
+
+    double day_base = total_prev_base + cash;
+    if (day_valid_count > 0 && day_base > 0) {
+        char dbuf[32];
+        if (priv) snprintf(dbuf, sizeof(dbuf), "****");
+        else format_compact_money(dbuf, sizeof(dbuf), total_day_pnl, true);
+        print(w->pf_day_val, "今日 %s %+.2f%%", dbuf, total_day_pnl * 100.0 / day_base);
+        ink(w->pf_day_val, change_color(total_day_pnl));
+    } else {
+        text(w->pf_day_val, preopen_stale ? "今日 0.00" : "今日 —");
+        ink(w->pf_day_val, D_MUTED);
+    }
+
+    if (valid_count > 0) {
+        char pbuf[32];
+        if (priv) snprintf(pbuf, sizeof(pbuf), "****");
+        else format_compact_money(pbuf, sizeof(pbuf), total_pnl, true);
+        if (total_cost_pos > 0) print(w->pf_pnl_val, "浮盈 %s (%+.2f%%)", pbuf, total_pnl * 100.0 / total_cost_pos);
+        else print(w->pf_pnl_val, "浮盈 %s (—)", pbuf);
+        ink(w->pf_pnl_val, change_color(total_pnl));
+    } else {
+        text(w->pf_pnl_val, "浮盈 —");
+        ink(w->pf_pnl_val, D_MUTED);
+    }
+
+    char hm[16];
+    stamp(hm, sizeof(hm), newest_asof, "%H:%M");
+    print(w->pf_meta, "%d/%d只%s · %s", valid_count, count, any_est ? "·估" : "", newest_asof ? hm : "待报价");
+
+    int bar_w = WIDTH - 24;
+    double acc = 0;
+    for (int j = 0; j < DASH_POS_MAX; ++j) {
+        if (j >= count || !u->pf_valid[u->pf_order[j]] || total_mv <= 0) {
+            visible(w->pf_alloc[j], false);
+            continue;
+        }
+        int idx = u->pf_order[j];
+        int x0 = (int)(acc * bar_w / total_mv);
+        acc += mv[idx];
+        int x1 = (int)(acc * bar_w / total_mv);
+        int seg_w = x1 - x0;
+        if (seg_w < 1) seg_w = 1;
+        if (x0 + seg_w > bar_w) seg_w = bar_w - x0;
+        if (seg_w <= 0) { visible(w->pf_alloc[j], false); continue; }
+        visible(w->pf_alloc[j], true);
+        set_bar_geom(w->pf_alloc[j], 12 + x0, seg_w > 1 && j + 1 < count ? seg_w - 1 : seg_w);
+        fill(w->pf_alloc[j], change_color(pnl[idx]));
+    }
+
+    text(w->pf_sort_lbl, pf_sort_names[u->pf_sort]);
+    text(w->pf_col_lbl, pf_col_names[u->pf_col]);
+
+    int target = u->scroll[PAGE_PORTFOLIO];
+    for (int j = 0; j < count; ++j) {
+        int i = u->pf_order[j];
+        pos_row_t *r = &w->pf_rows[j];
+        if (!r->box) create_pos_row(r, (unsigned)j);
+        visible(r->box, true);
+        const position_t *it = &u->pf.items[i];
+        const security_t *s = &it->security;
+        const quote_t *q = u->pf_valid[i] ? &u->pf_q[i] : NULL;
+        int d = precision(s);
+        if (strcmp(r->security.symbol, s->symbol) || strcmp(r->security.name, s->name)) text(r->name, s->name);
+        r->security = *s;
+        visible(r->est, is_est[i]);
+        int nw = is_est[i] ? 138 : 170;
+        if (lv_obj_get_width(r->name) != nw) lv_obj_set_width(r->name, nw);
+
+        char id[16];
+        display_symbol(s, id);
+        if (priv) print(r->sub, "%s · ****", id);
+        else print(r->sub, "%s · %lld%s", id, (long long)it->shares, unit_label(s->kind));
+
+        double cost = (double)it->cost_milli / (double)DASH_COST_SCALE;
+        if (q) {
+            price(r->price, q->price, d);
+            ink(r->price, change_color(day_ok[i] ? day_pct[i] : change(q)));
+        } else {
+            text(r->price, "—");
+            ink(r->price, D_MUTED);
+        }
+        if (priv) text(r->cost, "本 ****");
+        else print(r->cost, "本 %.*f", d, cost);
+
+        if (!q) {
+            text(r->v1, "—"); ink(r->v1, D_MUTED);
+            text(r->v2, "暂无报价"); ink(r->v2, D_MUTED);
+        } else if (u->pf_col == PF_COL_PNL) {
+            char b1[32];
+            if (priv) snprintf(b1, sizeof(b1), "****");
+            else format_compact_money(b1, sizeof(b1), pnl[i], true);
+            unsigned col = change_color(pnl[i]);
+            text(r->v1, b1); ink(r->v1, col);
+            if (cost <= 0) { text(r->v2, "负成本"); ink(r->v2, col); }
+            else { print(r->v2, "%+.2f%%", pnl_pct[i]); ink(r->v2, col); }
+        } else if (u->pf_col == PF_COL_DAY) {
+            if (day_ok[i]) {
+                char b1[32];
+                if (priv) snprintf(b1, sizeof(b1), "****");
+                else format_compact_money(b1, sizeof(b1), day_pnl[i], true);
+                unsigned col = change_color(day_pnl[i]);
+                text(r->v1, b1); ink(r->v1, col);
+                print(r->v2, "%+.2f%%", day_pct[i]); ink(r->v2, col);
+            } else {
+                text(r->v1, priv ? "****" : "0.00"); ink(r->v1, D_MUTED);
+                text(r->v2, preopen_stale ? "待开盘" : "—"); ink(r->v2, D_MUTED);
+            }
+        } else {
+            char b1[32];
+            if (priv) snprintf(b1, sizeof(b1), "****");
+            else format_compact_money(b1, sizeof(b1), mv[i], false);
+            text(r->v1, b1); ink(r->v1, D_FG);
+            double wt = weight_base > 0 ? mv[i] * 100.0 / weight_base : 0;
+            print(r->v2, "仓 %.1f%%", wt); ink(r->v2, D_MUTED);
+        }
+        if (u->pf_anchor[0] && !strcmp(s->symbol, u->pf_anchor)) target = 156 + j * 64 + u->pf_anchor_offset;
+    }
+    for (unsigned j = (unsigned)count; j < w->pf_row_count; ++j) visible(w->pf_rows[j].box, false);
+    w->pf_row_count = (unsigned)count;
+    if (u->scroll_restore) {
+        lv_obj_update_layout(w->body);
+        if (lv_obj_get_scroll_y(w->body) != target) lv_obj_scroll_to_y(w->body, target, LV_ANIM_OFF);
+        u->scroll_restore = false;
+    }
+}
+
+static void toggle_portfolio_privacy(void)
+{
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    for (int i = 0; i < 3 && err == ESP_ERR_INVALID_STATE; ++i) {
+        dash_portfolio_get(&u->pf_fresh);
+        u->pf_edit = u->pf_fresh;
+        u->pf_edit.privacy_mask = !u->pf_fresh.privacy_mask;
+        err = dash_portfolio_replace(&u->pf_fresh, &u->pf_edit);
+    }
+    if (err != ESP_OK) { notify("保存失败 · 请重试"); return; }
+    dash_portfolio_get(&u->pf);
+    u->pf_dirty = true;
+    portfolio_update(time(NULL));
+}
+
 static const char *const field_names[] = {"今开", "最高", "最低", "昨收", "成交量", "成交额"};
 
 static void detail_page(void)
@@ -584,6 +1009,21 @@ static void detail_page(void)
     w->src_time = label(w->body, 4, y, 418, "", GRAY);
     w->get_time = label(w->body, 4, y + 25, 418, "", GRAY);
     y += 53;
+    if (find_position(u->selected.symbol)) {
+        w->det_pos_card = box(w->body, 0, y, WIDTH, 50, D_SURFACE, A_NONE);
+        lv_obj_set_style_radius(w->det_pos_card, 10, 0);
+        lv_obj_set_style_border_width(w->det_pos_card, 1, 0);
+        lv_obj_set_style_border_color(w->det_pos_card, lv_color_hex(D_BLUE), 0);
+        caption(w->det_pos_card, 10, 4, 144, "持仓 / 成本", D_MUTED);
+        w->det_pos_val[0] = caption(w->det_pos_card, 10, 25, 144, "", D_FG);
+        caption(w->det_pos_card, 156, 4, 126, "市值 / 仓位", D_MUTED);
+        w->det_pos_val[1] = caption(w->det_pos_card, 156, 25, 126, "", D_FG);
+        lv_obj_t *pl = caption(w->det_pos_card, 284, 4, 130, "持仓浮盈", D_MUTED);
+        lv_obj_set_style_text_align(pl, LV_TEXT_ALIGN_RIGHT, 0);
+        w->det_pos_val[2] = caption(w->det_pos_card, 284, 25, 130, "", D_MUTED);
+        lv_obj_set_style_text_align(w->det_pos_val[2], LV_TEXT_ALIGN_RIGHT, 0);
+        y += 56;
+    }
     for (int i = 0; i < 4; i++)
         w->tabs[i] = button(w->body, i * 107, y, 102, 46, periods[i], A_PERIOD + i, i == (int)u->period);
     y += 51;
@@ -655,7 +1095,55 @@ static void detail_update(void)
         }
     }
     visible(w->book, book);
-    ui_chart_refresh(u->chart, q, u->cfg.green_up);
+    const position_t *pos = find_position(u->selected.symbol);
+    double cost_line = NAN;
+    if (pos) {
+        double cost = (double)pos->cost_milli / (double)DASH_COST_SCALE;
+        if (cost > 0 && !u->pf.privacy_mask) cost_line = cost;
+        if (w->det_pos_card) {
+            double total_mv = 0;
+            for (int i = 0; i < u->pf.count; ++i) {
+                quote_t pq;
+                if (dash_quote_get(u->pf.items[i].security.symbol, &pq) && isfinite(pq.price) && pq.price > 0)
+                    total_mv += pq.price * (double)u->pf.items[i].shares;
+            }
+            double weight_base = total_mv + (double)u->pf.cash_cent / 100.0;
+            bool has_px = q && isfinite(q->price) && q->price > 0;
+            if (u->pf.privacy_mask) {
+                text(w->det_pos_val[0], "**** · ****");
+                text(w->det_pos_val[1], "****");
+                if (has_px) {
+                    double pnl = (q->price - cost) * (double)pos->shares;
+                    if (cost > 0) print(w->det_pos_val[2], "**** %+.1f%%", (q->price - cost) * 100.0 / cost);
+                    else text(w->det_pos_val[2], "**** 负成本");
+                    ink(w->det_pos_val[2], change_color(pnl));
+                } else {
+                    text(w->det_pos_val[2], "—");
+                    ink(w->det_pos_val[2], D_MUTED);
+                }
+            } else {
+                print(w->det_pos_val[0], "%lld%s · %.*f",
+                      (long long)pos->shares, unit_label(pos->security.kind), digits, cost);
+                if (has_px) {
+                    double mv = q->price * (double)pos->shares;
+                    double pnl = (q->price - cost) * (double)pos->shares;
+                    char mvbuf[24], pbuf[24];
+                    format_compact_money(mvbuf, sizeof(mvbuf), mv, false);
+                    format_compact_money(pbuf, sizeof(pbuf), pnl, true);
+                    if (weight_base > 0) print(w->det_pos_val[1], "%s · %.1f%%", mvbuf, mv * 100.0 / weight_base);
+                    else text(w->det_pos_val[1], mvbuf);
+                    if (cost > 0) print(w->det_pos_val[2], "%s %+.1f%%", pbuf, (q->price - cost) * 100.0 / cost);
+                    else print(w->det_pos_val[2], "%s 负成本", pbuf);
+                    ink(w->det_pos_val[2], change_color(pnl));
+                } else {
+                    text(w->det_pos_val[1], "—");
+                    text(w->det_pos_val[2], "—");
+                    ink(w->det_pos_val[2], D_MUTED);
+                }
+            }
+        }
+    }
+    ui_chart_refresh(u->chart, q, u->cfg.green_up, cost_line);
     stamp(fetched, sizeof(fetched), ui_chart_fetched(u->chart), "%m-%d %H:%M:%S");
     print(w->chart_time, "图表更新 %s · 腾讯", fetched);
 }
@@ -720,9 +1208,9 @@ static void option_text(char *out, size_t cap, menu_t m, int v)
 static int option_count(menu_t m)
 {
     switch (m) {
-    case M_MODE: case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: case M_SOURCE: return 3;
+    case M_MODE: case M_SOURCE: return 3;
+    case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: case M_EDGE: return 4;
     case M_REFRESH: return DASH_REFRESH_COUNT;
-    case M_EDGE: return 4;
     case M_BRIGHT: return 5;
     case M_SLEEP: return 6;
     default: return 2;
@@ -1040,7 +1528,7 @@ static void clock_market_update(time_t now)
         if (!clock_page_active) {
             stamp(date, sizeof(date), source_times[i], "%m-%d %H:%M");
             text(w->index_time[i], have ? date : "暂无报价");
-            if (i == 0) ui_chart_refresh(u->chart, have ? &q : NULL, u->cfg.green_up);
+            if (i == 0) ui_chart_refresh(u->chart, have ? &q : NULL, u->cfg.green_up, NAN);
         }
     }
     if (clock_page_active) {
@@ -1116,6 +1604,11 @@ static void status_update(time_t now)
         print(w->status, "%s · %s", dash_market_stage(now), status);
         return;
     }
+    if (u->page == PAGE_PORTFOLIO && !u->menu) {
+        const char *st = u->net.online ? status : (u->net.setup_ap ? "配网热点" : "离线快照");
+        print(w->status, "%s · %s", dash_market_stage(now), st);
+        return;
+    }
     char hm[16];
     stamp(hm, sizeof(hm), now, "%H:%M");
     print(w->status, "%s  %s", status, hm);
@@ -1138,6 +1631,7 @@ static void refresh_visible(void)
             if (u->heat_page) heat_update(); else clock_market_update(now);
             break;
         case PAGE_WATCH: watch_update(); break;
+        case PAGE_PORTFOLIO: portfolio_update(now); break;
         case PAGE_DETAIL: detail_update(); break;
         case PAGE_SETTINGS: {
             text(u->w.options[M_PAIR], u->net.address[0] ? u->net.address : "配网与管理");
@@ -1191,11 +1685,13 @@ static void render_page(void)
         box(u->frame, 40, 21, 5, 13, GOLD, A_NONE);
         w->title = label(u->frame, 54, 13, 132, "", GOLD);
         status_x = 187;
-    } else if (!u->menu && (u->page == PAGE_MARKET || u->page == PAGE_SETTINGS)) {
+    } else if (!u->menu && (u->page == PAGE_MARKET || u->page == PAGE_PORTFOLIO || u->page == PAGE_SETTINGS)) {
         bool settings = u->page == PAGE_SETTINGS;
-        unsigned accent = settings ? D_VIOLET : u->heat_page ? D_AMBER : D_CYAN;
+        bool portfolio = u->page == PAGE_PORTFOLIO;
+        unsigned accent = settings ? D_VIOLET : portfolio ? D_BLUE : u->heat_page ? D_AMBER : D_CYAN;
+        const char *hdr = settings ? "设置" : portfolio ? "持仓" : u->heat_page ? "板块热力" : "指数行情";
         box(u->frame, 40, 21, 4, 13, accent, A_NONE);
-        w->title = label(u->frame, 52, 14, 138, settings ? "设置" : u->heat_page ? "板块热力" : "指数行情", D_FG);
+        w->title = label(u->frame, 52, 14, 138, hdr, D_FG);
         status_x = 193;
     } else {
         w->title = label(u->frame, back_button ? 110 : 43, 14, back_button ? 165 : 195,
@@ -1208,12 +1704,12 @@ static void render_page(void)
     lv_obj_set_scroll_dir(w->body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(w->body, LV_SCROLLBAR_MODE_OFF);
     w->footer = box(u->frame, D_BODY_X, D_FOOTER_Y, WIDTH, D_FOOTER_H, BG, A_NONE);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < DASH_TOP_PAGES; ++i) {
         bool selected = i == (int)u->page;
-        lv_obj_t *nav = w->nav[i] = box(w->footer, i * 107, 0, 102, D_FOOTER_H, BG, A_NAV + i);
-        lv_obj_t *name = label(nav, 0, 6, 102, pages[i], selected ? D_AMBER : D_MUTED);
+        lv_obj_t *nav = w->nav[i] = box(w->footer, i * 86, 0, 80, D_FOOTER_H, BG, A_NAV + i);
+        lv_obj_t *name = label(nav, 0, 6, 80, pages[i], selected ? D_AMBER : D_MUTED);
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-        if (selected) box(nav, 39, D_FOOTER_H - 5, 24, 2, D_AMBER, A_NONE);
+        if (selected) box(nav, 28, D_FOOTER_H - 5, 24, 2, D_AMBER, A_NONE);
     }
     w->hint = label(u->frame, 36, D_HINT_Y, 408, "", GRAY);
     lv_obj_set_style_text_align(w->hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -1223,6 +1719,7 @@ static void render_page(void)
         case PAGE_CLOCK: clock_page(); break;
         case PAGE_MARKET: market_page(); break;
         case PAGE_WATCH: watch_page(); break;
+        case PAGE_PORTFOLIO: portfolio_page(); break;
         case PAGE_SETTINGS: settings_page(); break;
         case PAGE_DETAIL: detail_page(); break;
         }
@@ -1231,7 +1728,8 @@ static void render_page(void)
     u->scroll_restore = true;
     refresh_visible();
     lv_obj_update_layout(u->frame);
-    if (u->page != PAGE_WATCH || u->menu) lv_obj_scroll_to_y(w->body, u->menu ? u->menu_scroll : u->scroll[u->page], LV_ANIM_OFF);
+    if ((u->page != PAGE_WATCH && u->page != PAGE_PORTFOLIO) || u->menu)
+        lv_obj_scroll_to_y(w->body, u->menu ? u->menu_scroll : u->scroll[u->page], LV_ANIM_OFF);
     u->scroll_restore = false;
 }
 
@@ -1259,7 +1757,8 @@ static void activate(int a)
             snprintf(u->selected_sector, sizeof(u->selected_sector), "%s", u->sectors.rows[index].code);
             heat_update();
         }
-    } else if (a >= A_STOCK && a < A_STOCK + (int)u->w.row_count) show_security(&u->w.rows[a - A_STOCK].security);
+    } else if (a >= A_POS && a < A_POS + (int)u->w.pf_row_count) show_security(&u->w.pf_rows[a - A_POS].security);
+    else if (a >= A_STOCK && a < A_STOCK + (int)u->w.row_count) show_security(&u->w.rows[a - A_STOCK].security);
     else if (a >= A_CHOICE && a < A_CHOICE + 6) select_option(a - A_CHOICE);
     else if (a >= A_MENU && a <= A_MENU + M_TEST) {
         menu_t m = a - A_MENU;
@@ -1267,7 +1766,7 @@ static void activate(int a)
         if (mode_allows_menu(m, u->cfg.mode)) open_menu(m);
     } else if (a >= A_PERIOD && a < A_PERIOD + 4) switch_period(a - A_PERIOD);
     else if (a >= A_INDEX && a < A_INDEX + 3) show_security(&dash_indices[a - A_INDEX]);
-    else if (a >= A_NAV && a < A_NAV + 4) navigate(a - A_NAV);
+    else if (a >= A_NAV && a < A_NAV + DASH_TOP_PAGES) navigate(a - A_NAV);
     else {
         switch (a) {
         case A_BACK: back(); break;
@@ -1277,6 +1776,17 @@ static void activate(int a)
         case A_SHOW_INDEX: market_panel(false); break;
         case A_SHOW_HEAT: market_panel(true); break;
         case A_PAIR: open_menu(M_PAIR); break;
+        case A_PF_PRIV: toggle_portfolio_privacy(); break;
+        case A_PF_SORT:
+            u->pf_sort = (pf_sort_t)((u->pf_sort + 1) % 4);
+            u->pf_dirty = true;
+            portfolio_update(time(NULL));
+            break;
+        case A_PF_COL:
+            u->pf_col = (pf_col_t)((u->pf_col + 1) % 3);
+            u->pf_dirty = true;
+            portfolio_update(time(NULL));
+            break;
         }
     }
 }
@@ -1355,7 +1865,7 @@ static void pointer_event(lv_event_t *e)
         else if (u->gesture == TOUCH_HORIZONTAL && abs(dx) >= 60 && abs(dx) > 3 * abs(dy) / 2) {
             if (u->menu || u->page == PAGE_DETAIL) {
                 if (u->down.x <= 28 && dx > 0) u->tap_action = A_BACK;
-            } else u->tap_action = A_NAV + ((u->page + (dx < 0 ? 1 : 3)) % 4);
+            } else u->tap_action = A_NAV + ((u->page + (dx < 0 ? 1 : DASH_TOP_PAGES - 1)) % DASH_TOP_PAGES);
         } else if (u->gesture == TOUCH_VERTICAL && u->page == PAGE_MARKET && !u->menu &&
                    abs(dy) >= 60 && abs(dy) > 3 * abs(dx) / 2) {
             lv_area_t content;
@@ -1419,7 +1929,7 @@ static void board_event(input_t ev)
     case INPUT_NEXT:
         if (u->menu) back();
         else if (u->page == PAGE_DETAIL) switch_period((u->period + 1) % 4);
-        else navigate((u->page + 1) % 4);
+        else navigate((u->page + 1) % DASH_TOP_PAGES);
         break;
     case INPUT_HOME: navigate(PAGE_MARKET); break;
     case INPUT_BACK: back(); break;
@@ -1440,7 +1950,7 @@ static void apply_edge(void)
     dash_board_orientation(u->edge);
     if (u->may_map && !protected_page() && u->edge != EDGE_BOTTOM) {
         page_t p = u->cfg.edge_page[u->edge];
-        if (p <= PAGE_WATCH && p != u->page) { u->auto_home = false; navigate(p); return; }
+        if (p <= PAGE_PORTFOLIO && p != u->page) { u->auto_home = false; navigate(p); return; }
     }
     /* Rotation preserves the LVGL tree, including chart period and scroll. */
     apply_layout();
@@ -1472,6 +1982,30 @@ static void sync_config(void)
     screen_power();
 }
 
+static void sync_portfolio(void)
+{
+    dash_portfolio_get(&u->pf_fresh);
+    if (u->pf_fresh.revision == u->pf.revision) return;
+    remember_scroll();
+    bool was_empty = u->pf.count == 0;
+    bool had_det = u->page == PAGE_DETAIL && find_position(u->selected.symbol) != NULL;
+    u->pf = u->pf_fresh;
+    bool is_empty = u->pf.count == 0;
+    if (u->page == PAGE_DETAIL) {
+        const position_t *p = find_position(u->selected.symbol);
+        if (p) u->selected = p->security;
+    }
+    bool has_det = u->page == PAGE_DETAIL && find_position(u->selected.symbol) != NULL;
+    subscription();
+    if (u->menu == M_PAIR || u->menu == M_FIRST_SETUP) return;
+    if (u->page == PAGE_PORTFOLIO && !u->menu) {
+        if (was_empty != is_empty) render_page();
+        else u->pf_dirty = true;
+    } else if (u->page == PAGE_DETAIL && !u->menu && had_det != has_det) {
+        render_page();
+    }
+}
+
 static void timer_cb(lv_timer_t *timer)
 {
     (void)timer;
@@ -1494,6 +2028,7 @@ static void timer_cb(lv_timer_t *timer)
     u->refresh_tick = lv_tick_get();
     dash_network_status(&u->net);
     sync_config();
+    sync_portfolio();
     if (u->first_wifi_notice && u->net.wifi_configured && u->net.online && !u->net.setup_ap) {
         u->first_wifi_notice = false;
         notify("Wi-Fi 已连接");
@@ -1532,6 +2067,7 @@ esp_err_t dash_ui_start(void)
     if (!timer) { esp_lv_adapter_unlock(); ui_chart_destroy(state->chart); heap_caps_free(state); return ESP_ERR_NO_MEM; }
     u = state;
     dash_config_get(&u->cfg);
+    dash_portfolio_get(&u->pf);
     dash_network_status(&u->net);
     u->awake = u->auto_home = true;
     u->active_tick = u->market_page_tick = lv_tick_get();

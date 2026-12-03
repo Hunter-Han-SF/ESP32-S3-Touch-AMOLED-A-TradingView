@@ -20,6 +20,7 @@ static int pair_failures;
 static int64_t next_pair;
 /* Handlers run serially on one HTTPD task. Keep large snapshots off its TLS lookup stack. */
 static dash_config_t snapshot;
+static dash_portfolio_t pf_snapshot;
 /* Only the HTTPD task owns the handoff. The public attempt identifies this
  * connection. Its separate one-time ticket never goes in a request URL. */
 static struct {
@@ -201,6 +202,15 @@ static bool integer(const cJSON *v, int low, int high)
     return cJSON_IsNumber(v) && v->valuedouble >= low && v->valuedouble <= high && v->valueint == v->valuedouble;
 }
 
+static bool int64_range(const cJSON *v, int64_t low, int64_t high)
+{
+    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble)) return false;
+    double d = v->valuedouble;
+    if (d < (double)low || d > (double)high) return false;
+    int64_t iv = (int64_t)d;
+    return (double)iv == d && iv >= low && iv <= high;
+}
+
 static bool symbol_ok(const char *s)
 {
     if (!s || strlen(s) != 8 || s[0] != 's' || (s[1] != 'h' && s[1] != 'z')) return false;
@@ -245,8 +255,8 @@ static bool replace_watch(dash_config_t *cfg, const cJSON *arr)
  * Booleans are 0/1 in this API so each field can have an integer old/new pair. */
 #define SETTINGS(X) \
     X("edge", edge, EDGE_TOP, EDGE_BOTTOM) X("mode", mode, MODE_FIXED, MODE_EDGE_PAGES) \
-    X("top", edge_page[EDGE_TOP], PAGE_CLOCK, PAGE_WATCH) X("left", edge_page[EDGE_LEFT], PAGE_CLOCK, PAGE_WATCH) \
-    X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_WATCH) X("refresh", refresh_sec, 0, UINT16_MAX) \
+    X("top", edge_page[EDGE_TOP], PAGE_CLOCK, PAGE_PORTFOLIO) X("left", edge_page[EDGE_LEFT], PAGE_CLOCK, PAGE_PORTFOLIO) \
+    X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_PORTFOLIO) X("refresh", refresh_sec, 0, UINT16_MAX) \
     X("sleep", sleep_sec, 0, 3600) X("brightness", brightness, 1, 100) X("green", green_up, 0, 1) \
     X("sort", sort_by_change, 0, 1) X("dim", dim_clock, 0, 1) X("source", source_mode, SOURCE_AUTO, SOURCE_SINA)
 
@@ -320,6 +330,129 @@ static esp_err_t save_config(httpd_req_t *req, cJSON *body)
     return httpd_resp_sendstr(req, "{}");
 }
 
+static cJSON *portfolio_items_json(const dash_portfolio_t *pf)
+{
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; arr && i < pf->count; ++i) {
+        const position_t *pos = &pf->items[i];
+        cJSON *row = cJSON_CreateObject();
+        if (!row || !cJSON_AddStringToObject(row, "symbol", pos->security.symbol) ||
+            !cJSON_AddStringToObject(row, "name", pos->security.name) ||
+            !cJSON_AddNumberToObject(row, "kind", pos->security.kind) ||
+            !cJSON_AddNumberToObject(row, "shares", (double)pos->shares) ||
+            !cJSON_AddNumberToObject(row, "cost_milli", (double)pos->cost_milli) ||
+            !cJSON_AddNumberToObject(row, "updated_at", (double)pos->updated_at) ||
+            !cJSON_AddItemToArray(arr, row)) { cJSON_Delete(row); cJSON_Delete(arr); return NULL; }
+    }
+    return arr;
+}
+
+static cJSON *portfolio_json(const dash_portfolio_t *pf)
+{
+    cJSON *obj = cJSON_CreateObject(), *items = portfolio_items_json(pf);
+    if (!obj || !items || !cJSON_AddItemToObject(obj, "items", items) ||
+        !cJSON_AddNumberToObject(obj, "cash_cent", (double)pf->cash_cent) ||
+        !cJSON_AddNumberToObject(obj, "privacy", pf->privacy_mask ? 1 : 0)) {
+        cJSON_Delete(items); cJSON_Delete(obj); return NULL;
+    }
+    return obj;
+}
+
+static bool replace_portfolio_items(const dash_portfolio_t *prev, dash_portfolio_t *pf, const cJSON *arr)
+{
+    if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) > DASH_POS_MAX) return false;
+    pf->count = 0;
+    memset(pf->items, 0, sizeof(pf->items));
+    time_t now = time(NULL);
+    const cJSON *row;
+    cJSON_ArrayForEach(row, arr) {
+        const char *symbol = string(row, "symbol"), *name = string(row, "name");
+        cJSON *kind = item(row, "kind"), *shares = item(row, "shares");
+        cJSON *cost_milli = item(row, "cost_milli"), *updated_at = item(row, "updated_at");
+        if (!cJSON_IsObject(row) || cJSON_GetArraySize(row) != 6 || !symbol_ok(symbol) ||
+            !utf8_label(name, DASH_NAME_LEN - 1) || !integer(kind, ASSET_STOCK, ASSET_BOND) ||
+            kind->valueint == ASSET_INDEX || !int64_range(shares, 1, DASH_SHARES_MAX) ||
+            !int64_range(cost_milli, DASH_COST_MIN, DASH_COST_MAX) ||
+            !int64_range(updated_at, 0, 4102444800LL)) return false;
+        for (int j = 0; j < pf->count; ++j) if (!strcmp(symbol, pf->items[j].security.symbol)) return false;
+        position_t *pos = &pf->items[pf->count++];
+        strcpy(pos->security.symbol, symbol);
+        strcpy(pos->security.name, name);
+        pos->security.kind = kind->valueint;
+        pos->shares = (int64_t)shares->valuedouble;
+        pos->cost_milli = (int64_t)cost_milli->valuedouble;
+        pos->updated_at = (time_t)(int64_t)updated_at->valuedouble;
+        if (!pos->updated_at && prev && now >= 1704067200) {
+            for (int k = 0; k < prev->count; ++k) {
+                if (!strcmp(symbol, prev->items[k].security.symbol)) {
+                    if (prev->items[k].shares != pos->shares || prev->items[k].cost_milli != pos->cost_milli)
+                        pos->updated_at = now;
+                    break;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static esp_err_t edit_portfolio_field(const dash_portfolio_t *prev, dash_portfolio_t *pf,
+                                      const char *key, const cJSON *old, const cJSON *next)
+{
+    if (!strcmp(key, "items")) {
+        cJSON *actual = portfolio_items_json(pf);
+        if (!actual) return ESP_ERR_NO_MEM;
+        bool same = cJSON_Compare(actual, old, true);
+        cJSON_Delete(actual);
+        if (!same) return ESP_ERR_INVALID_STATE;
+        return replace_portfolio_items(prev, pf, next) ? ESP_OK : ESP_ERR_INVALID_ARG;
+    }
+    if (!strcmp(key, "cash_cent")) {
+        if (!int64_range(old, 0, DASH_CASH_MAX) || !int64_range(next, 0, DASH_CASH_MAX)) return ESP_ERR_INVALID_ARG;
+        if ((int64_t)old->valuedouble != pf->cash_cent) return ESP_ERR_INVALID_STATE;
+        pf->cash_cent = (int64_t)next->valuedouble;
+        return ESP_OK;
+    }
+    if (!strcmp(key, "privacy")) {
+        if (!integer(old, 0, 1) || !integer(next, 0, 1)) return ESP_ERR_INVALID_ARG;
+        if ((old->valueint != 0) != pf->privacy_mask) return ESP_ERR_INVALID_STATE;
+        pf->privacy_mask = next->valueint != 0;
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+static esp_err_t save_portfolio(httpd_req_t *req, cJSON *body)
+{
+    cJSON *base = item(body, "base"), *set = item(body, "set");
+    if (!cJSON_IsObject(base) || !cJSON_IsObject(set) || !set->child || cJSON_GetArraySize(body) != 2 ||
+        cJSON_GetArraySize(base) != cJSON_GetArraySize(set)) return error(req, "400 Bad Request", "持仓格式无效");
+    dash_portfolio_t *next = malloc(sizeof(*next));
+    if (!next) return error(req, "503 Service Unavailable", "内存不足");
+    esp_err_t result = ESP_ERR_INVALID_STATE;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        dash_portfolio_get(&pf_snapshot);
+        *next = pf_snapshot;
+        const cJSON *v;
+        result = ESP_OK;
+        cJSON_ArrayForEach(v, set) {
+            if (item(set, v->string) != v || !item(base, v->string)) { result = ESP_ERR_INVALID_ARG; break; }
+            result = edit_portfolio_field(&pf_snapshot, next, v->string, item(base, v->string), v);
+            if (result != ESP_OK) break;
+        }
+        if (result != ESP_OK) break;
+        if (!memcmp(next, &pf_snapshot, sizeof(pf_snapshot))) break;
+        result = dash_portfolio_replace(&pf_snapshot, next);
+        if (result != ESP_ERR_INVALID_STATE) break;
+    }
+    free(next);
+    if (result == ESP_ERR_INVALID_STATE) return error(req, "409 Conflict", "持仓已被修改，请重新读取后再保存");
+    if (result == ESP_ERR_INVALID_ARG) return error(req, "400 Bad Request", "请检查证券品种（不可为指数）、代码、数量、成本和重复项");
+    if (result != ESP_OK) return error(req, "503 Service Unavailable", "未能保存持仓，请重试");
+    dash_data_refresh();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{}");
+}
+
 static esp_err_t send_network(httpd_req_t *req, bool on_ap)
 {
     portal_network_t link;
@@ -353,6 +486,15 @@ static esp_err_t preview(httpd_req_t *req, cJSON *body)
         dash_config_get(&snapshot);
         for (int i = 0; i < snapshot.count && !item(obj, "name"); ++i) {
             if (!strcmp(sym, snapshot.watch[i].symbol)) cJSON_AddStringToObject(obj, "name", snapshot.watch[i].name);
+        }
+        if (!item(obj, "name")) {
+            dash_portfolio_get(&pf_snapshot);
+            for (int i = 0; i < pf_snapshot.count; ++i) {
+                if (!strcmp(sym, pf_snapshot.items[i].security.symbol)) {
+                    cJSON_AddStringToObject(obj, "name", pf_snapshot.items[i].security.name);
+                    break;
+                }
+            }
         }
         quote_t quote;
         double price = 0;
@@ -549,13 +691,18 @@ static esp_err_t handle(httpd_req_t *req)
     if (!pairing && !redeem && !ack && !authorized(req)) return error(req, "401 Unauthorized", "请先输入屏幕上的配对码");
     if (req->method == HTTP_GET) {
         if (!strcmp(req->uri, "/api/link")) return send_network(req, net == access_point);
+        if (!strcmp(req->uri, "/api/portfolio")) {
+            dash_portfolio_get(&pf_snapshot);
+            return send_json(req, portfolio_json(&pf_snapshot));
+        }
         dash_config_get(&snapshot);
         return send_json(req, config_json(&snapshot));
     }
     bool config = !strcmp(req->uri, "/api/config"), wifi = !strcmp(req->uri, "/api/wifi");
+    bool portfolio_req = !strcmp(req->uri, "/api/portfolio");
     if (wifi && net != access_point) return error(req, "403 Forbidden", "请先连接设备的配网热点");
     bool calendar = !strcmp(req->uri, "/api/calendar");
-    cJSON *body = request_json(req, config ? 12500 : calendar ? 6000 : 512);
+    cJSON *body = request_json(req, (config || portfolio_req) ? 12500 : calendar ? 6000 : 512);
     if (!body) return ESP_FAIL;
     esp_err_t err;
     if (pairing) err = pair(req, body);
@@ -563,6 +710,7 @@ static esp_err_t handle(httpd_req_t *req)
     else if (wifi) err = accept_wifi(req, body);
     else if (!strcmp(req->uri, "/api/search")) err = search(req, body);
     else if (config) err = save_config(req, body);
+    else if (portfolio_req) err = save_portfolio(req, body);
     else if (calendar) {
         cJSON *year = item(body, "year");
         const char *dates = string(body, "dates");
@@ -601,6 +749,8 @@ esp_err_t network_portal_start(esp_netif_t *sta, esp_netif_t *ap)
         {.uri = "/api/pair", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/config", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/config", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/portfolio", .method = HTTP_GET, .handler = handle},
+        {.uri = "/api/portfolio", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/link", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/wifi", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/setup", .method = HTTP_POST, .handler = handle},

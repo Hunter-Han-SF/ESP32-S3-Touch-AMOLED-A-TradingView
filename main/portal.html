@@ -7,7 +7,7 @@ a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.ch
 </style>
 <main><header><h1>A 股看板</h1><p id="connection">手机管理</p></header>
 <section id="pairPanel"><h2>连接看板</h2><form id="pairForm"><label>设备屏上的四位配对码<input id="pairCode" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" required autocomplete="off" aria-describedby="pairHelp"></label><p id="pairHelp" class="hint">设备每次开机生成，本次开机有效。</p><button class="primary">配对</button><p class="feedback" id="pairMsg" role="status"></p></form></section>
-<div id="management" hidden><button id="retryLink" hidden>重新读取设备状态</button><div id="dashboard" hidden><nav><a href="#watch">自选证券</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
+<div id="management" hidden><button id="retryLink" hidden>重新读取设备状态</button><div id="dashboard" hidden><nav><a href="#watch">自选证券</a><a href="#portfolio">持仓管理</a><a href="#settings">设备设置</a><a href="#wifi">无线网络</a></nav>
 <section id="watch"><h2>自选证券 <small id="count"></small></h2>
 <fieldset id="watchControls"><div id="list"></div><h3 id="securityTitle">添加证券</h3>
 <form id="searchForm" class="choiceForm" role="search"><label for="query">按名称或代码搜索</label>
@@ -19,6 +19,27 @@ a{color:var(--accent);overflow-wrap:anywhere}fieldset{min-width:0}.searchRow,.ch
 <p class="hint"><span id="quoteHelp">点「查看报价」可核对价格和行情时间。</span><span id="draftHelp">草稿仅保留在当前页，刷新会丢失未同步的修改。</span></p></form>
 <div class="actions row"><button id="saveWatch" aria-describedby="watchSyncHelp">同步名单与顺序</button><button id="reloadWatch">重新读取名单</button></div>
 <p id="watchSyncHelp" class="hint">两个带「同步」的按钮都会把整份名单按当前顺序写入设备。</p></fieldset><p class="feedback" id="watchMsg" role="status"></p></section>
+<section id="portfolio"><h2>持仓管理 <small id="pfCount"></small></h2>
+<fieldset id="pfControls"><div id="pfList"></div>
+<form id="pfMetaForm"><div class="row"><label>账户可用资金（元，0 表示不计现金）<input id="pfCash" type="number" min="0" max="999999999" step="0.01" value="0"></label>
+<label><input id="pfPrivacy" type="checkbox">设备默认隐藏金额（****）</label></div>
+<div class="row"><button type="submit" id="savePfMeta">保存账户设置</button></div></form>
+<h3 id="pfTitle">添加持仓</h3>
+<div class="row"><label>从自选证券快捷填入<select id="pfFromWatch"></select></label><button type="button" id="pfPickWatch">填入</button></div>
+<form id="pfSearchForm" class="choiceForm" role="search"><label for="pfQuery">按名称或代码搜索持仓证券</label>
+<div class="searchRow"><input id="pfQuery" type="search" maxlength="32" enterkeyhint="search" autocomplete="off" placeholder="如 贵州茅台 或 510300" required><button id="pfSearchGo">搜索</button></div>
+<p class="hint" id="pfSearchMsg" role="status"></p><div class="choices" id="pfCandidates"></div></form>
+<form id="pfForm"><div class="row"><label>市场<select id="pfMarket"><option value="sh">沪 · 上海</option><option value="sz">深 · 深圳</option></select></label><label>品种<select id="pfKind"><option value="0">股票</option><option value="2">ETF</option><option value="3">转债</option></select></label><label>六位代码<input id="pfCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label></div>
+<label>名称或别名<input id="pfAlias" maxlength="63" required></label>
+<div class="row"><label><span id="pfQtyLabel">持仓数量（股）</span><input id="pfShares" type="number" min="1" max="100000000" step="1" required></label><label>综合成本单价（元，支持 0 或负数）<input id="pfCost" type="number" min="-99999.999" max="999999.999" step="0.0001" required></label></div>
+<div class="row"><button type="button" class="chip" id="pfAdd100">+100</button><button type="button" class="chip" id="pfAdd500">+500</button><button type="button" class="chip" id="pfAdd1000">+1000</button><button type="button" id="pfLookup">查看当前价</button></div>
+<label><input id="pfAlsoWatch" type="checkbox">同时加入自选列表（未满 20 只时）</label>
+<p id="pfPreview" class="price" role="status"></p>
+<div class="row"><button class="primary" id="applyPf">加入并同步</button><button id="draftPf">加入草稿</button><button type="button" id="cancelPfEdit" hidden>取消编辑</button></div></form>
+<details><summary>加减仓摊薄成本计算器（前端辅助）</summary><div class="row"><label>方向<select id="pfCalcSide"><option value="buy">买入加仓</option><option value="sell">卖出减仓</option></select></label><label>变动数量<input id="pfCalcQty" type="number" min="1" step="1"></label><label>成交均价（元）<input id="pfCalcPx" type="number" min="0.0001" step="0.0001"></label></div><button type="button" id="pfCalcApply">重算数量与摊薄成本</button></details>
+<details><summary>导出 / 导入持仓备份（JSON）</summary><textarea id="pfBackupText" rows="3" maxlength="10000" placeholder="点「导出到文本框」复制备份，或粘贴备份 JSON 后点「导入草稿」"></textarea><div class="row"><button type="button" id="pfExport">导出到文本框</button><button type="button" id="pfImport">导入到草稿</button></div></details>
+<div class="actions row"><button id="savePf">同步持仓与顺序</button><button id="reloadPf">重新读取持仓</button></div>
+</fieldset><p class="feedback" id="pfMsg" role="status"></p></section>
 <section id="settings"><h2>设备设置</h2><form id="configForm"><div id="fields"></div><div class="actions row"><button class="primary">保存设置</button><button type="button" id="reloadSettings">重新读取设置</button></div><p class="feedback" id="configMsg" role="status"></p></form></section>
 <section><details><summary>导入年度休市日历</summary><form id="calendarForm"><label>年份<input id="year" type="number" min="2027" max="2099" step="1" placeholder="2027" required></label><label>交易所公告中的全年休市日期<textarea id="dates" rows="4" maxlength="4700" required placeholder="每行一个 YYYY-MM-DD，也可用逗号分隔"></textarea></label><p>导入后会替换该年份的日历。周六、周日自动休市，其余未列出的工作日按交易日处理。</p><button class="primary">导入完整年度日历</button><p id="calendarMsg" class="feedback" role="status"></p></form></details></section>
 </div><section id="wifi" hidden><h2>无线网络</h2><p id="wifiInfo" role="status"></p><button id="setup" hidden>开启配网热点</button>
@@ -39,7 +60,7 @@ const fieldSpecs = [
   ['mode', '方向模式', ['固定方向', '随摆放旋转', '换边选页']],
   ['edge', '固定方向', ['按键在上', '按键在左', '按键在右', '按键在下']],
   ...[['top','按键在上'], ['left','按键在左'], ['right','按键在右']].map(([key, label]) =>
-    [key, `换边选页 · ${label}`, ['时钟', '大盘', '自选']]),
+    [key, `换边选页 · ${label}`, ['时钟', '大盘', '自选', '持仓']]),
   ['refresh', '盘中行情刷新', [1, 3, 5, 10, 30].map(seconds => [seconds, `${seconds} 秒`])],
   ['source', '快照来源', ['自动切换','腾讯','新浪']],
   ['green', '涨跌配色', ['红涨绿跌','绿涨红跌']],
@@ -49,6 +70,7 @@ const fieldSpecs = [
   ['dim', '低亮时钟', ['关闭','开启']]
 ];
 let token = '', base = {}, watch = [], editing = -1, generation = 0, searchVersion = 0;
+let basePf = {items:[], cash_cent:0, privacy:0}, pfItems = [], pfEditing = -1, pfGen = 0, pfSearchVer = 0, pfLastPx = 0, pfPendingIntraday = 0;
 let route = '', linkVersion = 0, readingLink = false, linkTimer = 0, linkController = null, fromHandoff = false;
 let scanState = 'idle', scanNames = [], scanSending = false, scanRejected = false;
 let lanHost = '', lastSta = '', submittingWifi = false, deviceTesting = false, transfer = null;
@@ -127,6 +149,104 @@ function applyWatch(cfg) {
   watch = cfg.watch.map(row => ({...row}));
   resetEditor();
   drawWatch();
+  refreshWatchPicker();
+}
+const pfUnit = kind => kind === 2 ? '份' : kind === 3 ? '张' : '股';
+const pfDec = kind => kind === 2 || kind === 3 ? 3 : 2;
+function refreshWatchPicker() {
+  const sel = $('pfFromWatch'); sel.replaceChildren();
+  const eligible = watch.filter(r => r.kind !== 1);
+  if (!eligible.length) { sel.add(new Option('自选中暂无可持仓证券', '')); return; }
+  eligible.forEach(r => sel.add(new Option(`${r.name} (${r.symbol.toUpperCase()})`, r.symbol)));
+}
+function applyPortfolio(data) {
+  basePf = {
+    items: (data.items || []).map(r => ({...r})),
+    cash_cent: Number.isInteger(data.cash_cent) ? data.cash_cent : 0,
+    privacy: data.privacy ? 1 : 0
+  };
+  pfItems = basePf.items.map(r => ({...r}));
+  $('pfCash').value = (basePf.cash_cent / 100).toFixed(basePf.cash_cent % 100 ? 2 : 0);
+  $('pfPrivacy').checked = !!basePf.privacy;
+  resetPfEditor();
+  drawPortfolio();
+}
+function clearPfSearch(clearQuery) {
+  pfSearchVer++;
+  if (clearQuery) $('pfQuery').value = '';
+  $('pfSearchGo').disabled = false; $('pfCandidates').replaceChildren(); say('pfSearchMsg', '');
+}
+function updatePfUnitAndPreview() {
+  const kind = Number($('pfKind').value || 0);
+  say('pfQtyLabel', `持仓数量（${pfUnit(kind)}）`);
+  const shares = Number($('pfShares').value), cost = Number($('pfCost').value);
+  if (!Number.isInteger(shares) || shares < 1 || !Number.isFinite(cost)) {
+    if (!pfLastPx) say('pfPreview', '');
+    return;
+  }
+  const costAmt = shares * cost;
+  let text = `预计投入成本 ¥${costAmt.toFixed(2)}`;
+  if (pfLastPx > 0) {
+    const mv = shares * pfLastPx, pnl = mv - costAmt;
+    const pct = cost > 0 ? ` (${pnl >= 0 ? '+' : ''}${((pfLastPx - cost) / cost * 100).toFixed(2)}%)` : ' (零/负成本)';
+    text += ` · 按现价 ${pfLastPx.toFixed(pfDec(kind))} 算市值 ¥${mv.toFixed(2)} · 浮盈 ${pnl >= 0 ? '+' : '-'}¥${Math.abs(pnl).toFixed(2)}${pct}`;
+  }
+  say('pfPreview', text);
+}
+function fillPfForm(row) {
+  pfGen++; pfLastPx = 0; pfPendingIntraday = row.updated_at || 0;
+  $('pfMarket').value = row.symbol.slice(0, 2); $('pfCode').value = row.symbol.slice(2);
+  $('pfKind').value = String(row.kind === 1 ? 0 : row.kind);
+  $('pfAlias').value = row.name;
+  if (row.shares) $('pfShares').value = String(row.shares);
+  if (row.cost_milli !== undefined) $('pfCost').value = (row.cost_milli / 10000).toFixed(pfDec(row.kind));
+  updatePfUnitAndPreview();
+}
+function resetPfEditor() {
+  pfGen++; pfLastPx = 0; pfPendingIntraday = 0; clearPfSearch(true); pfEditing = -1;
+  $('pfForm').reset(); $('pfKind').value = '0'; $('pfAlsoWatch').checked = false;
+  say('pfTitle', '添加持仓'); say('applyPf', '加入并同步'); say('draftPf', '加入草稿'); say('pfPreview', '');
+  $('cancelPfEdit').hidden = true; updatePfUnitAndPreview();
+}
+function editPf(i) {
+  clearPfSearch(true); pfEditing = i; fillPfForm(pfItems[i]);
+  say('pfTitle', `编辑第 ${i + 1} 只持仓`);
+  say('applyPf', '更新并同步'); say('draftPf', '更新草稿');
+  $('cancelPfEdit').hidden = false; $('pfShares').focus();
+}
+function drawPortfolio() {
+  const root = $('pfList'); root.replaceChildren();
+  say('pfCount', `${pfItems.length} / 20`);
+  if (!pfItems.length) root.textContent = '尚无持仓，可从自选填入、搜索证券或手工填写。';
+  pfItems.forEach((row, i) => {
+    const card = document.createElement('div'); card.className = 'item';
+    const title = document.createElement('strong'); title.textContent = row.name;
+    const detail = document.createElement('small');
+    const costStr = (row.cost_milli / 10000).toFixed(pfDec(row.kind));
+    detail.textContent = `　${row.symbol.toUpperCase()} · ${kinds[row.kind]} · ${row.shares}${pfUnit(row.kind)} · 成本 ${costStr}${row.updated_at ? ' · 改仓' : ''}`;
+    const bar = document.createElement('div'); bar.className = 'row';
+    function action(label, run, disabled) {
+      const b = document.createElement('button'); b.className = 'chip'; b.type = 'button';
+      b.textContent = label; b.disabled = !!disabled;
+      b.setAttribute('aria-label', `${label} ${row.name}`);
+      b.onclick = run; bar.append(b);
+    }
+    function move(step) {
+      const j = i + step; [pfItems[i], pfItems[j]] = [pfItems[j], pfItems[i]];
+      if (pfEditing === i) pfEditing = j; else if (pfEditing === j) pfEditing = i;
+      if (pfEditing >= 0) say('pfTitle', `编辑第 ${pfEditing + 1} 只持仓`);
+      drawPortfolio(); say('pfMsg', '顺序已调整，等待同步。');
+    }
+    action('编辑', () => editPf(i)); action('上移', () => move(-1), !i);
+    action('下移', () => move(1), i === pfItems.length - 1);
+    action('删除', () => {
+      if (!confirm(`从持仓删除 ${row.name}（${row.symbol.toUpperCase()}）？`)) return;
+      pfItems.splice(i, 1);
+      if (pfEditing === i) resetPfEditor(); else if (pfEditing > i) pfEditing--;
+      drawPortfolio(); say('pfMsg', '持仓已更改，等待同步。');
+    });
+    card.append(title, detail, bar); root.append(card);
+  });
 }
 function clearSearch(clearQuery) {
   searchVersion++;
@@ -275,6 +395,162 @@ task('reloadWatch', 'click', 'watchMsg', async () => {
   try { applyWatch(await api('config')); say('watchMsg', '已读取设备名单。'); }
   finally { $('watchControls').disabled = false; }
 });
+$('pfQuery').addEventListener('input', () => clearPfSearch(false));
+$('pfSearchForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('pfSearchGo').disabled || route !== 'lan') return;
+  clearPfSearch(false);
+  const q = $('pfQuery').value.trim(), version = pfSearchVer;
+  if (!q) { say('pfSearchMsg', '请输入证券名称或代码。'); return; }
+  $('pfSearchGo').disabled = true; say('pfSearchMsg', '正在搜索…');
+  try {
+    const result = await api('search', {q});
+    if (version !== pfSearchVer) return;
+    if (!Array.isArray(result.items)) throw new Error();
+    const found = new Set();
+    for (const row of result.items) {
+      if (!row || !/^(sh|sz)[0-9]{6}$/.test(row.symbol) || typeof row.name !== 'string' || !row.name.trim() ||
+          !Number.isInteger(row.kind) || !kinds[row.kind] || found.has(row.symbol)) continue;
+      found.add(row.symbol);
+      const isIdx = row.kind === 1;
+      const existing = pfItems.some(item => item.symbol === row.symbol);
+      const note = `${row.symbol.toUpperCase()} · ${kinds[row.kind]}${isIdx ? ' · 不可持仓' : existing ? ' · 已在持仓' : ''}`;
+      $('pfCandidates').append(choice(row.name, note, () => {
+        if (isIdx) { say('pfSearchMsg', '指数不可直接作为持仓，请选择对应 ETF。'); return; }
+        clearPfSearch(false);
+        fillPfForm(row); say('pfSearchMsg', `已选 ${row.name}，请填写数量与成本单价。`); say('pfMsg', '');
+      }));
+    }
+    say('pfSearchMsg', found.size ? `找到 ${found.size} 项，点选填入持仓表单。` : '没有匹配结果，可改用代码或手工填写。');
+  } catch (err) {
+    if (version === pfSearchVer) say('pfSearchMsg', err.status === 400 ? err.message : '搜索服务暂不可用，可重试或手工填写。');
+  } finally { if (version === pfSearchVer) $('pfSearchGo').disabled = false; }
+});
+$('pfPickWatch').onclick = () => {
+  const sym = $('pfFromWatch').value;
+  const row = watch.find(r => r.symbol === sym && r.kind !== 1);
+  if (!row) { say('pfMsg', '自选中没有可填入的股票、ETF 或转债。'); return; }
+  fillPfForm(row); say('pfMsg', `已从自选填入 ${row.name}。`);
+};
+$('pfKind').addEventListener('change', updatePfUnitAndPreview);
+$('pfForm').addEventListener('input', () => { pfGen++; updatePfUnitAndPreview(); });
+for (const [id, step] of [['pfAdd100', 100], ['pfAdd500', 500], ['pfAdd1000', 1000]]) {
+  $(id).onclick = () => { $('pfShares').value = String((Number($('pfShares').value) || 0) + step); updatePfUnitAndPreview(); };
+}
+$('cancelPfEdit').onclick = resetPfEditor;
+task('pfLookup', 'click', 'pfPreview', async () => {
+  if (!/^[0-9]{6}$/.test($('pfCode').value)) throw new Error('请输入六位数字代码。');
+  const sym = $('pfMarket').value + $('pfCode').value, current = ++pfGen;
+  let q;
+  try { q = await api('preview', {symbol:sym}); }
+  catch (err) { if (current === pfGen) throw err; return; }
+  if (current !== pfGen) return;
+  let name = q.name || '';
+  if (!name && /^(?:[0-9a-f]{2}){1,64}$/i.test(q.name_hex || '')) {
+    try { name = new TextDecoder('gb18030', {fatal:true}).decode(Uint8Array.from(q.name_hex.match(/../g), h => parseInt(h, 16))).trim(); } catch {}
+  }
+  if (name && !$('pfAlias').value) $('pfAlias').value = name;
+  pfLastPx = q.price > 0 ? Number(q.price) : 0;
+  if (pfLastPx > 0 && $('pfCost').value === '') $('pfCost').value = pfLastPx.toFixed(pfDec(Number($('pfKind').value || 0)));
+  updatePfUnitAndPreview();
+  if (!$('pfPreview').textContent) say('pfPreview', pfLastPx ? `${sym.toUpperCase()} ${name} · 当前价 ${pfLastPx}` : '暂无报价，仍可录入成本。');
+});
+$('pfCalcApply').onclick = () => {
+  const curQty = Number($('pfShares').value) || 0, curCost = Number($('pfCost').value);
+  const dQty = Number($('pfCalcQty').value), dPx = Number($('pfCalcPx').value), side = $('pfCalcSide').value;
+  if (!Number.isInteger(dQty) || dQty < 1 || !Number.isFinite(dPx) || dPx <= 0) { say('pfMsg', '请输入有效的变动数量与成交均价。'); return; }
+  const baseCost = Number.isFinite(curCost) ? curCost : dPx;
+  const nextQty = side === 'buy' ? curQty + dQty : curQty - dQty;
+  if (nextQty < 1) { say('pfMsg', '卖出后数量须大于 0（清仓请直接点删除）。'); return; }
+  const total = side === 'buy' ? (curQty * baseCost + dQty * dPx) : (curQty * baseCost - dQty * dPx);
+  $('pfShares').value = String(nextQty);
+  $('pfCost').value = (total / nextQty).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  pfPendingIntraday = Math.floor(Date.now() / 1000);
+  updatePfUnitAndPreview();
+  say('pfMsg', '已按本次成交重算数量与摊薄成本，请点击保存同步。');
+};
+$('pfExport').onclick = () => {
+  $('pfBackupText').value = JSON.stringify({items:pfItems, cash_cent:Math.round((Number($('pfCash').value) || 0) * 100), privacy:$('pfPrivacy').checked ? 1 : 0});
+  say('pfMsg', '已导出当前持仓到备份文本框。');
+};
+$('pfImport').onclick = () => {
+  try {
+    const parsed = JSON.parse($('pfBackupText').value || '{}');
+    if (!Array.isArray(parsed.items) || parsed.items.length > 20) throw new Error('格式无效或超过 20 只上限');
+    const seen = new Set(), next = [];
+    for (const r of parsed.items) {
+      if (!r || !/^(sh|sz)[0-9]{6}$/.test(r.symbol) || seen.has(r.symbol) || ![0, 2, 3].includes(r.kind) ||
+          typeof r.name !== 'string' || !r.name.trim() || bytes(r.name.trim()) > 63 ||
+          !Number.isInteger(r.shares) || r.shares < 1 || r.shares > 100000000 ||
+          !Number.isInteger(r.cost_milli) || r.cost_milli < -999999990 || r.cost_milli > 9999999990)
+        throw new Error('包含无效持仓条目或指数');
+      seen.add(r.symbol);
+      next.push({symbol:r.symbol, name:r.name.trim(), kind:r.kind, shares:r.shares, cost_milli:r.cost_milli, updated_at:Number.isInteger(r.updated_at) && r.updated_at >= 0 ? r.updated_at : 0});
+    }
+    pfItems = next;
+    if (Number.isInteger(parsed.cash_cent) && parsed.cash_cent >= 0) $('pfCash').value = (parsed.cash_cent / 100).toFixed(parsed.cash_cent % 100 ? 2 : 0);
+    if (parsed.privacy === 0 || parsed.privacy === 1) $('pfPrivacy').checked = !!parsed.privacy;
+    resetPfEditor(); drawPortfolio();
+    say('pfMsg', `已导入 ${pfItems.length} 只持仓到草稿，请点「同步持仓与顺序」写入设备。`);
+  } catch (err) { say('pfMsg', `导入失败：${err.message}`); }
+};
+async function syncPortfolioItems() {
+  if (pfEditing >= 0) throw new Error('请先更新或取消当前持仓编辑。');
+  const sent = pfItems.map(r => ({...r}));
+  $('pfControls').disabled = true; say('pfMsg', '正在同步持仓…');
+  try {
+    await api('portfolio', {base:{items:basePf.items}, set:{items:sent}});
+    const fresh = await api('portfolio');
+    applyPortfolio(fresh);
+    say('pfMsg', `已同步 ${fresh.items.length} 只持仓。`);
+  } catch (err) { throw new Error(`持仓仍在草稿中。${errorText(err)}`); }
+  finally { $('pfControls').disabled = false; }
+}
+task('pfForm', 'submit', 'pfMsg', async e => {
+  if (!/^[0-9]{6}$/.test($('pfCode').value)) throw new Error('请输入六位数字代码。');
+  const symbol = $('pfMarket').value + $('pfCode').value;
+  const kind = Number($('pfKind').value || 0);
+  if (![0, 2, 3].includes(kind)) throw new Error('持仓品种仅支持股票、ETF 或转债。');
+  const name = $('pfAlias').value.trim();
+  if (!name || bytes(name) > 63) throw new Error('名称须为 1–63 个 UTF-8 字节。');
+  const shares = Number($('pfShares').value), cost = Number($('pfCost').value);
+  if (!Number.isInteger(shares) || shares < 1 || shares > 100000000) throw new Error('持仓数量须为 1–100000000 的整数。');
+  const cost_milli = Math.round(cost * 10000);
+  if (!Number.isFinite(cost) || cost_milli < -999999990 || cost_milli > 9999999990) throw new Error('成本单价超出范围（支持 0 及负数）。');
+  const existing = pfItems.findIndex((row, i) => row.symbol === symbol && i !== pfEditing);
+  if (existing >= 0) { editPf(existing); throw new Error('该代码已在持仓中，已打开已有记录。'); }
+  if (pfEditing < 0 && pfItems.length >= 20) throw new Error('持仓上限为 20 只。');
+  const alsoWatch = $('pfAlsoWatch').checked;
+  const row = {symbol, name, kind, shares, cost_milli, updated_at:pfPendingIntraday || 0};
+  if (pfEditing < 0) pfItems.push(row); else pfItems[pfEditing] = row;
+  resetPfEditor(); drawPortfolio();
+  if (e.submitter === $('draftPf')) { say('pfMsg', '持仓已更改，等待同步。'); return; }
+  await syncPortfolioItems();
+  if (alsoWatch && watch.length < 20 && !watch.some(w => w.symbol === symbol)) {
+    watch.push({symbol, kind, name}); drawWatch(); refreshWatchPicker();
+    await syncWatch();
+  }
+});
+task('savePf', 'click', 'pfMsg', syncPortfolioItems);
+task('reloadPf', 'click', 'pfMsg', async () => {
+  if ((pfEditing >= 0 || JSON.stringify(basePf.items) !== JSON.stringify(pfItems)) && !confirm('放弃当前持仓草稿并重新读取？')) return;
+  $('pfControls').disabled = true;
+  try { applyPortfolio(await api('portfolio')); say('pfMsg', '已读取设备持仓。'); }
+  finally { $('pfControls').disabled = false; }
+});
+task('pfMetaForm', 'submit', 'pfMsg', async () => {
+  const cashVal = Number($('pfCash').value);
+  if (!Number.isFinite(cashVal) || cashVal < 0 || cashVal > 999999999) throw new Error('可用资金范围 0–999999999 元。');
+  const cash_cent = Math.round(cashVal * 100), privacy = $('pfPrivacy').checked ? 1 : 0;
+  const before = {}, set = {};
+  if (cash_cent !== basePf.cash_cent) { before.cash_cent = basePf.cash_cent; set.cash_cent = cash_cent; }
+  if (privacy !== basePf.privacy) { before.privacy = basePf.privacy; set.privacy = privacy; }
+  if (Object.keys(set).length) {
+    await api('portfolio', {base:before, set});
+    basePf.cash_cent = cash_cent; basePf.privacy = privacy;
+  }
+  say('pfMsg', '账户资金与隐私设置已同步。');
+});
 task('configForm', 'submit', 'configMsg', async () => {
   const before = {}, set = {};
   for (const [key] of fieldSpecs) {
@@ -372,9 +648,9 @@ async function refreshLink() {
       say('connection', (fromHandoff ? '配网成功 · 已进入手机管理' : labels[n.link] || '局域网手机管理') + (lastSta ? ` · ${lastSta}` : ''));
       say('wifiInfo', n.ap ? `请将手机连接设备屏上的配网热点，打开 http://${n.ap}/。` : '更换路由器时，先开启设备配网热点。');
       if ($('dashboard').hidden) {
-        const cfg = await api('config');
+        const [cfg, pf] = await Promise.all([api('config'), api('portfolio')]);
         if (version !== linkVersion || route !== 'lan') return;
-        applySettings(cfg); applyWatch(cfg); $('dashboard').hidden = false;
+        applySettings(cfg); applyWatch(cfg); applyPortfolio(pf); $('dashboard').hidden = false;
       }
     }
   } catch {
@@ -519,7 +795,7 @@ function showPairing(message) {
   $('wifiForm').reset(); $('pairCode').value = '';
   $('management').hidden = $('dashboard').hidden = $('wifi').hidden = $('handoffTools').hidden = $('retryLink').hidden = true;
   $('pairPanel').hidden = false; say('connection', '手机管理'); say('pairMsg', message);
-  for (const id of ['wifiMsg', 'watchMsg', 'configMsg', 'calendarMsg']) say(id, '');
+  for (const id of ['wifiMsg', 'watchMsg', 'pfMsg', 'configMsg', 'calendarMsg']) say(id, '');
   say('joinWifi', '测试并保存连接');
 }
 $('repair').onclick = () => showPairing('请确认手机已连回本设备热点，再输入设备屏上的配对码。');

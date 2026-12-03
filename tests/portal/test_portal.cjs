@@ -19,7 +19,7 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
   const nodes = new Map(), timers = new Map(), requests = [], destinations = [];
   let nextTimer = 0, now = 0;
   function element() {
-    return {children:[], events:{}, dataset:{}, value:'', textContent:'', hidden:false, disabled:false,
+    return {children:[], events:{}, dataset:{}, value:'', textContent:'', hidden:false, disabled:false, checked:false,
       addEventListener(type, fn) { this.events[type] = fn; },
       append(...children) { for (const child of children) { child.parentElement = this; this.children.push(child); if (child.id) nodes.set(child.id, child); } },
       replaceChildren(...children) { this.children = []; this.append(...children); },
@@ -35,6 +35,7 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
   const link = {on_ap:ap, wifi_configured:true, link:'online', result:'idle', sta:previous, ap:ap ? '192.168.4.1' : '',
     lan_host:host, scan_state:'ready', networks:['工作室 2.4G', '访客']};
   const cfg = {watch:[], mode:0, edge:0, top:0, left:1, right:2, source:0, sort:0, dim:0, green:0, sleep:0, brightness:90, refresh:10};
+  const pf = {items:[], cash_cent:0, privacy:0};
   const location = {hash, pathname:'/', replace:url => destinations.push(url)};
   const clock = class extends Date { static now() { return now; } };
   const context = vm.createContext({document:{hidden, createElement:element, getElementById:get, addEventListener() {}},
@@ -50,6 +51,11 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
       if (url === '/api/config') {
         if (!body) return reply({...cfg});
         Object.assign(cfg, body.set);
+        return reply({});
+      }
+      if (url === '/api/portfolio') {
+        if (!body) return reply({items:pf.items.map(r => ({...r})), cash_cent:pf.cash_cent, privacy:pf.privacy});
+        Object.assign(pf, body.set);
         return reply({});
       }
       if (url === '/api/scan') return reply({});
@@ -245,4 +251,75 @@ test('LAN redemption scrubs the fragment before any request and falls back to pa
     assert.equal(p.get('pairPanel').hidden,accepted); assert.equal(p.get('dashboard').hidden,!accepted);
     if (accepted) assert.match(p.get('connection').textContent,/配网成功/);
   }
+});
+
+test('portfolio CRUD, negative/zero cost, index rejection, diluted calculator, meta and JSON backup', async () => {
+  const etf = {symbol:'sh510300', kind:2, name:'沪深300ETF'};
+  const p = page({ap:false, handle:r => {
+    if (r.url === '/api/search') return reply({source:'online', items:[marketIndex, etf]});
+    if (r.url === '/api/preview') return reply({name:etf.name, price:3.95, asof:1700000000});
+  }});
+  await p.pair();
+  assert.deepEqual(p.get('cfg-top').children.map(o => o.text), ['时钟', '大盘', '自选', '持仓']);
+
+  // Search rejects index and accepts ETF
+  p.get('pfQuery').value = '300';
+  await p.event('pfSearchForm', 'submit');
+  assert.equal(p.get('pfCandidates').children.length, 2);
+  p.get('pfCandidates').children[0].onclick();
+  assert.match(p.get('pfSearchMsg').textContent, /指数不可直接作为持仓/);
+  p.get('pfCandidates').children[1].onclick();
+  assert.equal(p.get('pfCode').value, '510300');
+  assert.equal(p.get('pfKind').value, '2');
+
+  // Preview + quick add + diluted-cost buy & sell (reaching negative cost)
+  await p.event('pfLookup', 'click');
+  assert.equal(p.get('pfCost').value, '3.950');
+  p.get('pfShares').value = '1000';
+  p.get('pfAdd500').onclick();
+  assert.equal(p.get('pfShares').value, '1500');
+  p.get('pfCost').value = '10';
+  p.get('pfCalcSide').value = 'sell';
+  p.get('pfCalcQty').value = '1000';
+  p.get('pfCalcPx').value = '16';
+  p.setTime(1700000000000);
+  p.get('pfCalcApply').onclick();
+  // (1500*10 - 1000*16) / 500 = -2
+  assert.equal(p.get('pfShares').value, '500');
+  assert.equal(p.get('pfCost').value, '-2');
+
+  // Save & sync with optional also-watch
+  p.get('pfAlsoWatch').checked = true;
+  await p.event('pfForm', 'submit', p.get('applyPf'));
+  const pfPost = p.requests.find(r => r.url === '/api/portfolio' && r.body);
+  assert.deepEqual(pfPost.body, {
+    base:{items:[]},
+    set:{items:[{symbol:'sh510300', name:'沪深300ETF', kind:2, shares:500, cost_milli:-20000, updated_at:1700000000}]}
+  });
+  const watchPost = p.requests.find(r => r.url === '/api/config' && r.body?.set?.watch);
+  assert.deepEqual(watchPost.body.set.watch, [etf]);
+
+  // Cash & privacy sync
+  p.get('pfCash').value = '12345.67';
+  p.get('pfPrivacy').checked = true;
+  await p.event('pfMetaForm', 'submit');
+  assert.deepEqual(p.requests.at(-1).body, {base:{cash_cent:0, privacy:0}, set:{cash_cent:1234567, privacy:1}});
+
+  // Export & import backup (rejects index, accepts zero cost)
+  p.get('pfExport').onclick();
+  const exported = JSON.parse(p.get('pfBackupText').value);
+  assert.equal(exported.items.length, 1);
+  assert.equal(exported.cash_cent, 1234567);
+  assert.equal(exported.privacy, 1);
+
+  p.get('pfBackupText').value = JSON.stringify({items:[{symbol:'sh000001', name:'上证指数', kind:1, shares:100, cost_milli:10000}]});
+  p.get('pfImport').onclick();
+  assert.match(p.get('pfMsg').textContent, /导入失败/);
+
+  p.get('pfBackupText').value = JSON.stringify({items:[{symbol:'sh600519', name:'贵州茅台', kind:0, shares:100, cost_milli:0}], cash_cent:0, privacy:0});
+  p.get('pfImport').onclick();
+  assert.match(p.get('pfMsg').textContent, /已导入 1 只持仓/);
+  await p.event('savePf', 'click');
+  const lastPfPost = p.requests.filter(r => r.url === '/api/portfolio' && r.body).at(-1);
+  assert.equal(lastPfPost.body.set.items[0].cost_milli, 0);
 });

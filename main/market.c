@@ -40,6 +40,7 @@ typedef struct {
     union { chart_t chart; sector_snapshot_t sectors; } incoming;
     char body[MARKET_BODY_LIMIT + 1];
     dash_config_t config;
+    dash_portfolio_t portfolio;
 } market_memory_t;
 
 typedef struct {
@@ -308,12 +309,18 @@ static size_t subscriptions(const view_t *v, const security_t **list)
             const security_t *s = &memory->config.watch[i];
             if (market_symbol_valid(s->symbol)) list[count++] = s;
         }
+    } else if (v->page == PAGE_PORTFOLIO) {
+        for (int i = 0; i < memory->portfolio.count && i < DASH_POS_MAX; ++i) {
+            const security_t *s = &memory->portfolio.items[i].security;
+            if (market_symbol_valid(s->symbol)) list[count++] = s;
+        }
     } else if (v->page == PAGE_DETAIL && market_symbol_valid(v->selected.symbol)) list[count++] = &v->selected;
     return count;
 }
 
 static batch_t fetch_quotes(bool sina, const security_t **list, size_t count, bool publish)
 {
+    _Static_assert(DASH_QUOTES_MAX <= 64, "quote batch mask fits in uint64_t");
     batch_t result = {.sina = sina};
     char url[72 + 9 * DASH_QUOTES_MAX];
     strcpy(url, sina ? "https://hq.sinajs.cn/list=" : "https://qt.gtimg.cn/q=");
@@ -325,10 +332,10 @@ static batch_t fetch_quotes(bool sina, const security_t **list, size_t count, bo
         return result;
     time_t fetched = time(NULL);
     char *cursor = memory->body;
-    uint32_t seen = 0;
+    uint64_t seen = 0;
     for (char *line = strtok_r(cursor, "\r\n", &cursor); line; line = strtok_r(NULL, "\r\n", &cursor)) {
         for (size_t i = 0; i < count; ++i) {
-            uint32_t bit = 1u << i;
+            uint64_t bit = 1ULL << i;
             quote_t q;
             if ((seen & bit) || !market_quote_parse(line, sina, list[i], fetched, &q)) continue;
             seen |= bit;
@@ -565,7 +572,7 @@ static void market_worker(void *unused)
     int64_t quote_due = 0, chart_due = 0, checkpoint = 0, earliest_quote = 0, earliest_chart = 0;
     int64_t last_success = -1;
     unsigned quote_errors = 0, chart_errors = 0, close_rechecks = 0;
-    uint32_t last_version = 0, last_revision = 0;
+    uint32_t last_version = 0, last_revision = 0, last_pf_revision = 0;
     int last_source = -1;
     market_session_t last_session = MARKET_NO_TIME;
     source_state_t src = {0};
@@ -581,6 +588,7 @@ static void market_worker(void *unused)
             continue;
         }
         dash_config_get(&memory->config);
+        dash_portfolio_get(&memory->portfolio);
         const security_t *list[DASH_QUOTES_MAX];
         size_t count = subscriptions(&v, list);
         network_status_t network;
@@ -591,7 +599,8 @@ static void market_worker(void *unused)
         int interval = quote_interval(session, wall);
         int64_t now = monotonic_ms();
         if (client && now - last_http_ms > 15000) release_client();
-        bool new_view = v.version != last_version, new_cfg = memory->config.revision != last_revision;
+        bool new_view = v.version != last_version;
+        bool new_cfg = memory->config.revision != last_revision || memory->portfolio.revision != last_pf_revision;
         bool boundary = session != last_session;
         int mode = memory->config.source_mode;
         if (last_source != mode) { src = (source_state_t){0}; last_source = mode; }
@@ -620,7 +629,7 @@ static void market_worker(void *unused)
             sector_at = poll_sectors(&sectors, v.version, session, wall, now, force);
             now = monotonic_ms();
         } else if (!count) {
-            set_status(v.version, v.page == PAGE_WATCH ? "自选为空" : "已联网");
+            set_status(v.version, v.page == PAGE_WATCH ? "自选为空" : v.page == PAGE_PORTFOLIO ? "持仓为空" : "已联网");
         } else {
             bool quote_work = now >= eligible_at(quote_due, earliest_quote);
             bool chart_work = chart && now >= eligible_at(chart_due, earliest_chart);
@@ -674,12 +683,13 @@ static void market_worker(void *unused)
             if (quote_work || chart_work) set_busy(v.version, false);
         }
         bool closed = session == MARKET_REGULAR_CLOSE || session == MARKET_WAIT_AFTER || session == MARKET_CLOSED;
-        if (now >= checkpoint || (new_cfg && last_revision) || (boundary && closed)) {
+        if (now >= checkpoint || (new_cfg && (last_revision || last_pf_revision)) || (boundary && closed)) {
             dash_quotes_checkpoint();
             checkpoint = now + 900000;
         }
         last_version = v.version;
         last_revision = memory->config.revision;
+        last_pf_revision = memory->portfolio.revision;
         last_session = session;
         connected = ready;
         TickType_t wait = pdMS_TO_TICKS(1000);

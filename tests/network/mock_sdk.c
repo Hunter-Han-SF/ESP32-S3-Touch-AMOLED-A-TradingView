@@ -361,12 +361,21 @@ esp_err_t dash_config_replace(const dash_config_t *old, const dash_config_t *nex
     ++dashboard_config.revision;
     return ESP_OK;
 }
+static dash_portfolio_t dashboard_portfolio = {.revision = 1};
+void dash_portfolio_get(dash_portfolio_t *out) { *out = dashboard_portfolio; }
+esp_err_t dash_portfolio_replace(const dash_portfolio_t *old, const dash_portfolio_t *next)
+{
+    if (old && old->revision != dashboard_portfolio.revision) return ESP_ERR_INVALID_STATE;
+    dashboard_portfolio = *next;
+    ++dashboard_portfolio.revision;
+    return ESP_OK;
+}
 void dash_data_refresh(void) {}
 bool dash_quote_get(const char *sym, quote_t *out) { return false; }
 bool dash_lookup(const char *sym, char hex[129], double *price, time_t *ts) { return false; }
 esp_err_t calendar_import(int year, const char *dates) { return ESP_OK; }
 
-static const httpd_uri_t *routes[20];
+static const httpd_uri_t *routes[24];
 static unsigned route_count;
 static uint32_t local_ip, peer_ip;
 char mock_response[2048], mock_allow_origin[64], mock_policy[256];

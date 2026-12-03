@@ -24,10 +24,10 @@ struct ui_chart {
     security_t security;
     chart_period_t period;
     lv_image_dsc_t image;
-    lv_obj_t *plot, *title, *date, *caption, *left, *mid, *right, *legend[3], *vx, *hy;
+    lv_obj_t *plot, *title, *date, *caption, *left, *mid, *right, *legend[3], *cost_tag, *vx, *hy;
     uint16_t pixels[W * H];
     int16_t xs[DASH_POINTS_MAX], ys[DASH_POINTS_MAX];
-    double ma[3][WINDOW], vwap[DASH_POINTS_MAX], lo, hi, previous;
+    double ma[3][WINDOW], vwap[DASH_POINTS_MAX], lo, hi, previous, cost_price;
     size_t first, valid_points;
     bool green_up, after_hours, has_vwap;
     int probe;
@@ -253,6 +253,11 @@ static void render(ui_chart_t *c)
             }
         }
     }
+    if (c->valid_points && price_ok(c->cost_price) && c->cost_price >= c->lo && c->cost_price <= c->hi) {
+        int cy = y_value(c, c->cost_price);
+        uint16_t blue = rgb(BLUE);
+        for (int x = 0; x < W - 4; x += 7) line(c, x, cy, x + 3, cy, blue);
+    }
     lv_image_cache_drop(&c->image);
     lv_obj_invalidate(c->plot);
 }
@@ -325,6 +330,7 @@ static void describe(ui_chart_t *c)
     visibility(c->mid, !candles);
     visibility(c->caption, !candles);
     if (!c->valid_points) {
+        visibility(c->cost_tag, false);
         label_text(c->title, periods[c->period]);
         label_text(c->mid, ""); label_text(c->left, ""); label_text(c->right, "");
         label_text(c->caption, minute ? "分时暂缺 · 点此重试" : "K线暂缺 · 点此重试");
@@ -377,6 +383,17 @@ static void describe(ui_chart_t *c)
     }
     label_text(c->title, a);
     label_text(c->caption, b);
+    bool show_cost = !probing && c->valid_points && price_ok(c->cost_price) &&
+                     c->cost_price >= c->lo && c->cost_price <= c->hi;
+    visibility(c->cost_tag, show_cost);
+    if (show_cost) {
+        int cy = y_value(c, c->cost_price);
+        int ty = D_CHART_PLOT_Y + (cy >= 22 ? cy - 20 : cy + 3);
+        if (lv_obj_get_y(c->cost_tag) != ty) lv_obj_set_y(c->cost_tag, ty);
+        char cbuf[32];
+        snprintf(cbuf, sizeof(cbuf), "成本 %.*f", digits, c->cost_price);
+        label_text(c->cost_tag, cbuf);
+    }
 }
 
 void ui_chart_mount(ui_chart_t *c, lv_obj_t *parent, int y,
@@ -390,6 +407,10 @@ void ui_chart_mount(ui_chart_t *c, lv_obj_t *parent, int y,
     c->plot = lv_image_create(card);
     lv_obj_set_pos(c->plot, D_CHART_PLOT_X, D_CHART_PLOT_Y);
     lv_image_set_src(c->plot, &c->image);
+    c->cost_tag = text_at(card, D_CHART_PLOT_X + 4, D_CHART_PLOT_Y + 2, 168, BLUE, LV_TEXT_ALIGN_LEFT);
+    lv_obj_set_style_text_font(c->cost_tag, &dash_caption_font, 0);
+    lv_obj_set_height(c->cost_tag, D_FONT_CAPTION_LINE);
+    visibility(c->cost_tag, false);
     c->vx = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, 1, H, TEXT);
     c->hy = block(card, D_CHART_PLOT_X, D_CHART_PLOT_Y, W, 1, TEXT);
     visibility(c->vx, false); visibility(c->hy, false);
@@ -411,8 +432,9 @@ void ui_chart_set_period(ui_chart_t *c, chart_period_t period)
     c->snapshot.symbol[0] = 0;
     c->valid_points = 0;
     c->previous = NAN;
+    c->cost_price = NAN;
     c->probe = -1;
-    visibility(c->vx, false); visibility(c->hy, false);
+    visibility(c->vx, false); visibility(c->hy, false); visibility(c->cost_tag, false);
     render(c);
     describe(c);
 }
@@ -422,7 +444,7 @@ time_t ui_chart_fetched(const ui_chart_t *c)
     return c->snapshot.count ? c->snapshot.fetched : 0;
 }
 
-void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up)
+void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up, double cost_price)
 {
     if (c->probe >= 0) return;
     bool changed = false;
@@ -441,9 +463,12 @@ void ui_chart_refresh(ui_chart_t *c, const quote_t *q, bool green_up)
         int date = cn_date(q->asof, &tm);
         if (date && date == date_number(c->snapshot.date)) previous = q->previous;
     }
+    if (!price_ok(cost_price)) cost_price = NAN;
     if (isfinite(previous) != isfinite(c->previous) || (isfinite(previous) && previous != c->previous) ||
+        isfinite(cost_price) != isfinite(c->cost_price) || (isfinite(cost_price) && cost_price != c->cost_price) ||
         c->green_up != green_up) changed = true;
     c->previous = previous;
+    c->cost_price = cost_price;
     c->green_up = green_up;
     if (changed) render(c);
     describe(c);

@@ -7,21 +7,42 @@
 #include "esp_err.h"
 
 #define DASH_WATCH_MAX 20
-#define DASH_QUOTES_MAX (DASH_WATCH_MAX + 3)
+#define DASH_POS_MAX 20
+#define DASH_QUOTES_MAX (DASH_WATCH_MAX + DASH_POS_MAX + 3)
+#define DASH_TOP_PAGES 5
 #define DASH_POINTS_MAX 300
 #define DASH_NAME_LEN 64
 #define DASH_SECTOR_MAX 9
 
+#define DASH_COST_SCALE 10000LL
+#define DASH_COST_MIN (-999999990LL)
+#define DASH_COST_MAX 9999999990LL
+#define DASH_SHARES_MAX 100000000LL
+#define DASH_CASH_MAX 99999999900LL
+
 typedef enum { ASSET_STOCK, ASSET_INDEX, ASSET_ETF, ASSET_BOND } asset_kind_t;
 typedef enum { EDGE_TOP, EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM } key_edge_t;
 typedef enum { MODE_FIXED, MODE_ROTATE, MODE_EDGE_PAGES } orientation_mode_t;
-typedef enum { PAGE_CLOCK, PAGE_MARKET, PAGE_WATCH, PAGE_SETTINGS, PAGE_DETAIL } page_t;
+typedef enum { PAGE_CLOCK, PAGE_MARKET, PAGE_WATCH, PAGE_PORTFOLIO, PAGE_SETTINGS, PAGE_DETAIL } page_t;
 typedef enum { PERIOD_MINUTE, PERIOD_DAY, PERIOD_WEEK, PERIOD_MONTH } chart_period_t;
 typedef struct {
     char symbol[10];  /* exchange prefix plus six digits, e.g. sh000001 */
     char name[DASH_NAME_LEN];
     asset_kind_t kind;
 } security_t;
+typedef struct {
+    security_t security;
+    int64_t shares;      /* > 0, shares / ETF units / bond sheets */
+    int64_t cost_milli;  /* unit cost * DASH_COST_SCALE (10000), allows <= 0 */
+    time_t updated_at;   /* > 0 if modified intraday; 0 otherwise */
+} position_t;
+typedef struct {
+    uint32_t revision;   /* increased by the store on a successful change */
+    position_t items[DASH_POS_MAX];
+    uint8_t count;
+    int64_t cash_cent;   /* >= 0, available cash in CNY cents */
+    bool privacy_mask;   /* mask monetary amounts & share counts on screen */
+} dash_portfolio_t;
 typedef struct {
     uint32_t revision; /* increased by the store on a successful change */
     security_t watch[DASH_WATCH_MAX];
@@ -76,7 +97,12 @@ void dash_config_get(dash_config_t *out);
 esp_err_t dash_config_save(const dash_config_t *cfg);
 /* Reject stale read/modify/write with ESP_ERR_INVALID_STATE. */
 esp_err_t dash_config_replace(const dash_config_t *expected, const dash_config_t *cfg);
+/* Independent portfolio store (persisted as NVS pos_v1 without altering cfg_v1). */
+void dash_portfolio_get(dash_portfolio_t *out);
+esp_err_t dash_portfolio_save(const dash_portfolio_t *pf);
+esp_err_t dash_portfolio_replace(const dash_portfolio_t *expected, const dash_portfolio_t *pf);
 /* Read-only snapshots. Missing prices are signaled by false, missing numeric fields by NAN. */
+uint64_t dash_quotes_generation(void);
 bool dash_quote_get(const char *symbol, quote_t *out);
 void dash_quote_put(const quote_t *quote);
 void dash_quotes_checkpoint(void);

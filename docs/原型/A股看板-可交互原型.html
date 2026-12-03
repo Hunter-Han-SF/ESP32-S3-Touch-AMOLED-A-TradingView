@@ -19,6 +19,37 @@
   .asb-tools .seg button:focus-visible{outline:2px solid #f2f2f4;outline-offset:2px;}
   .asb-tools .hint{margin:0;letter-spacing:.01em;text-align:center;line-height:1.5;}
   .asb-tools kbd{font:inherit;border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:1px 5px;color:#c9c9d0;}
+  .asb-tools .phone-toggle{border:1px solid rgba(120,171,255,.45);background:#151d2b;color:#dce8ff;border-radius:10px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;}
+  .asb-tools .phone-toggle[aria-pressed="true"]{background:#78abff;color:#08101c;border-color:#78abff;font-weight:600;}
+  .asb-workbench{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:24px;width:100%;max-width:1120px;}
+  .asb-phone{width:420px;max-width:calc(100vw - 24px);background:#101014;border:1px solid #38383f;border-radius:18px;padding:14px 16px 18px;color:#f2f2f4;font-family:system-ui,"Microsoft YaHei UI","PingFang SC",sans-serif;box-shadow:0 18px 42px rgba(0,0,0,.45);margin-top:24px;}
+  .asb-phone[hidden]{display:none!important;}
+  .asb-phone-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;border-left:4px solid #f0b90b;padding-left:10px;margin-bottom:12px;}
+  .asb-phone-hd h3{margin:0;font-size:16px;font-weight:650;}
+  .asb-phone-hd small{display:block;color:#b8b8bf;font-size:12px;margin-top:2px;}
+  .asb-phone-hd .p-close{border:1px solid #484852;background:#1b1b21;color:#d6d6dc;border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;}
+  .asb-phone .p-sec{background:#1b1b21;border:1px solid #38383f;border-radius:12px;padding:11px 12px;margin-bottom:10px;}
+  .asb-phone .p-sec h4{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center;}
+  .asb-phone .p-sec h4 small{color:#b8b8bf;font-weight:400;font-size:12px;}
+  .asb-phone label{display:block;font-size:12px;color:#d4d4dc;margin:6px 0 0;}
+  .asb-phone input,.asb-phone select{width:100%;margin-top:4px;min-height:34px;padding:5px 8px;border-radius:7px;border:1px solid #55555e;background:#24242d;color:#f2f2f4;font:inherit;font-size:13px;}
+  .asb-phone .p-row{display:flex;gap:7px;align-items:flex-end;flex-wrap:wrap;}
+  .asb-phone .p-row>label{flex:1;min-width:90px;}
+  .asb-phone .p-btn{min-height:34px;padding:5px 10px;border-radius:7px;border:1px solid #55555e;background:#24242d;color:#f2f2f4;font:inherit;font-size:13px;cursor:pointer;}
+  .asb-phone .p-btn.primary{background:#f0b90b;color:#171301;border:0;font-weight:650;}
+  .asb-phone .p-btn.sm{min-height:28px;padding:2px 8px;font-size:12px;}
+  .asb-phone .p-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+  .asb-phone .p-chip{border:1px solid #454550;background:#23232c;color:#dcdce4;border-radius:999px;padding:3px 9px;font-size:12px;cursor:pointer;}
+  .asb-phone .p-chip:hover{border-color:#f0b90b;color:#f0b90b;}
+  .asb-phone .p-list{max-height:178px;overflow-y:auto;margin-top:4px;}
+  .asb-phone .p-item{border-top:1px solid #30303a;padding:7px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;}
+  .asb-phone .p-item:first-child{border-top:0;padding-top:2px;}
+  .asb-phone .p-item small{display:block;color:#a8a8b4;font-size:12px;margin-top:2px;}
+  .asb-phone .p-item-acts{display:flex;gap:4px;flex:none;}
+  .asb-phone .p-preview{margin:8px 0 0;padding:7px 9px;border-radius:8px;background:#141820;border:1px solid #2b3545;font-size:12px;color:#c9d3e3;line-height:1.45;}
+  .asb-phone .p-msg{margin:7px 0 0;font-size:12px;color:#ffd75b;min-height:16px;}
+  .asb-phone details{margin-top:8px;border-top:1px dashed #38383f;padding-top:7px;}
+  .asb-phone summary{cursor:pointer;font-size:12px;color:#78abff;font-weight:500;}
 </style>
 </head>
 <body>
@@ -125,6 +156,7 @@
 #asb-root .asb-board-header h2{margin:0;font-size:var(--board-fontText);font-weight:400;line-height:var(--board-fontTextLine);white-space:nowrap;}
 #asb-root .asb-board-header::before{content:"";position:absolute;left:40px;top:20px;width:4px;height:14px;border-radius:2px;background:var(--board-cyan);}
 #asb-root .asb-board-header[data-page="heat"]::before{background:var(--board-amber);}
+#asb-root .asb-board-header[data-page="portfolio"]::before{background:var(--board-blue);}
 #asb-root .asb-board-header[data-page="settings"]::before{background:var(--board-violet);}
 #asb-root .asb-board-header .board-status{flex:1;min-width:0;text-align:right;color:var(--asb-fg-2);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);white-space:pre;}
 #asb-root .asb-board-header .board-back{align-self:center;color:var(--asb-accent);height:46px;margin:-12px 4px 0 -22px;padding:0 8px;font-size:18px;}
@@ -199,7 +231,48 @@
 #asb-root .asb-tag{display:inline-block;font-size:var(--asb-t12);line-height:1;padding:3px 5px;border-radius:4px;letter-spacing:.02em;flex:none;}
 #asb-root .asb-tag.up{background:color-mix(in srgb,var(--asb-up) 18%,transparent);}
 #asb-root .asb-tag.down{background:color-mix(in srgb,var(--asb-down) 18%,transparent);}
-#asb-root .asb-board-header,#asb-root .asb-market-body,#asb-root .asb-settings,#asb-root .asb-nav{font-family:var(--board-text);font-weight:400;}
+#asb-root .asb-board-header,#asb-root .asb-market-body,#asb-root .asb-portfolio,#asb-root .asb-settings,#asb-root .asb-nav{font-family:var(--board-text);font-weight:400;}
+#asb-root .asb-portfolio{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;margin-left:var(--board-bodyX);width:var(--board-bodyW);height:100%;padding:0;touch-action:none;}
+#asb-root .asb-portfolio::-webkit-scrollbar{display:none;}
+#asb-root .pf-hero{position:relative;height:112px;background:var(--board-surface);border-radius:12px;padding:7px 12px 13px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;}
+#asb-root .pf-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;height:22px;font-size:var(--board-fontCaption);line-height:var(--board-fontCaptionLine);color:var(--board-muted);}
+#asb-root .asb-screen .pf-priv{height:24px;padding:0 10px;border:1px solid var(--board-rule);border-radius:999px;font-size:14px;line-height:22px;color:var(--board-muted);background:var(--board-surfaceAlt);}
+#asb-root .asb-screen .pf-priv[aria-pressed="true"]{border-color:var(--board-blue);color:var(--board-blue);}
+#asb-root .pf-hero-main{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:1px;}
+#asb-root .pf-mv{font-family:var(--board-number);font-size:26px;font-weight:500;line-height:29px;color:var(--board-fg);letter-spacing:-0.01em;white-space:nowrap;}
+#asb-root .pf-day{font-size:15px;line-height:21px;white-space:nowrap;text-align:right;color:var(--board-muted);}
+#asb-root .pf-day strong{font-family:var(--board-number);font-weight:500;font-size:16px;}
+#asb-root .pf-hero-sub{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding-top:5px;border-top:1px solid var(--board-rule);font-size:15px;line-height:20px;white-space:nowrap;color:var(--board-muted);}
+#asb-root .pf-hero-sub strong{font-family:var(--board-number);font-weight:500;font-size:15px;}
+#asb-root .pf-hero-sub .pf-meta{font-size:14px;color:var(--board-muted);}
+#asb-root .pf-alloc{position:absolute;left:12px;right:12px;bottom:5px;height:4px;border-radius:2px;overflow:hidden;display:flex;gap:1px;background:var(--board-rule);}
+#asb-root .pf-alloc i{display:block;height:100%;}
+#asb-root .pf-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;height:32px;margin:6px 0 4px;}
+#asb-root .pf-bar button{height:30px;padding:0 10px;border-radius:8px;background:var(--board-surfaceAlt);border:1px solid var(--board-rule);color:var(--board-muted);font-size:15px;line-height:28px;white-space:nowrap;}
+#asb-root .pf-bar button[data-act="pf-sort"] strong{color:var(--board-amber);font-weight:400;}
+#asb-root .pf-bar button[data-act="pf-col"] strong{color:var(--board-blue);font-weight:400;}
+#asb-root .pf-list{display:flex;flex-direction:column;gap:4px;padding-bottom:6px;}
+#asb-root .pf-row{display:grid;grid-template-columns:172px 112px 1fr;align-items:center;gap:6px;width:100%;height:60px;padding:6px 10px;background:var(--board-surfaceAlt);border-radius:10px;text-align:left;}
+#asb-root .pf-row:hover{filter:brightness(1.12);}
+#asb-root .pf-row .c1{min-width:0;}
+#asb-root .pf-row .nm{display:flex;align-items:center;gap:5px;font-size:var(--board-fontText);line-height:24px;color:var(--board-fg);white-space:nowrap;overflow:hidden;}
+#asb-root .pf-row .nm .t{overflow:hidden;text-overflow:ellipsis;}
+#asb-root .pf-row .pf-est{flex:none;font-size:12px;line-height:16px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--board-amber) 22%,transparent);color:var(--board-amber);}
+#asb-root .pf-row .sub{font-size:14px;line-height:20px;color:var(--board-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#asb-root .pf-row .c2,#asb-root .pf-row .c3{text-align:right;min-width:0;}
+#asb-root .pf-row .px,#asb-root .pf-row .v1{font-family:var(--board-number);font-size:20px;font-weight:500;line-height:24px;white-space:nowrap;}
+#asb-root .pf-row .cost,#asb-root .pf-row .v2{font-size:14px;line-height:20px;white-space:nowrap;}
+#asb-root .pf-row .cost{color:var(--board-muted);}
+#asb-root .pf-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 18px;}
+#asb-root .pf-empty svg{width:40px;height:40px;fill:none;stroke:var(--board-blue);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-bottom:14px;}
+#asb-root .pf-empty h3{margin:0 0 8px;font-size:22px;font-weight:400;color:var(--board-fg);}
+#asb-root .pf-empty p{margin:0 0 18px;font-size:16px;line-height:1.5;color:var(--board-muted);max-width:22em;}
+#asb-root .pf-empty .pf-cta{height:44px;padding:0 20px;border-radius:10px;background:var(--board-amber);color:#14120a;font-size:18px;line-height:44px;}
+#asb-root .pf-sk-hero{height:112px;border-radius:12px;background:var(--board-surface);padding:12px;display:flex;flex-direction:column;justify-content:space-between;}
+#asb-root .pf-sk-row{height:60px;border-radius:10px;background:var(--board-surfaceAlt);padding:10px;display:flex;justify-content:space-between;align-items:center;}
+#asb-root .asb-pos-card{background:var(--board-surface);border-radius:10px;border-left:3px solid var(--board-blue);padding:7px 10px;margin:0 0 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-family:var(--board-text);}
+#asb-root .asb-pos-card .pk{font-size:13px;color:var(--board-muted);line-height:17px;}
+#asb-root .asb-pos-card .pv{font-size:14px;line-height:20px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #asb-root .asb-settings{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;margin-left:var(--board-bodyX);width:var(--board-bodyW);height:100%;padding:0;touch-action:none;}
 #asb-root .asb-settings::-webkit-scrollbar{display:none;}
 #asb-root .set-group+.set-group{margin-top:var(--board-settingsGroupGap);}
@@ -256,10 +329,10 @@
 #asb-root .asb-clock-quotes .c{font-size:18px;font-weight:500;}
 #asb-root .asb-screen{filter:brightness(var(--screen-light,1));}
 #asb-root[data-dim-clock="true"] .is-clock{filter:brightness(.45);}
-#asb-root .asb-nav{position:absolute;top:var(--nav-y);left:var(--board-bodyX);width:var(--board-bodyW);height:var(--board-footerH);display:grid;grid-template-columns:repeat(4,102px);column-gap:5px;z-index:2;background:transparent;}
+#asb-root .asb-nav{position:absolute;top:var(--nav-y);left:var(--board-bodyX);width:var(--board-bodyW);height:var(--board-footerH);display:grid;grid-template-columns:repeat(5,80px);column-gap:6px;z-index:2;background:transparent;}
 #asb-root .asb-nav button{position:relative;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;height:var(--board-footerH);color:var(--board-muted);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);font-weight:400;}
 #asb-root .asb-nav button[aria-current="page"]{color:var(--board-amber);}
-#asb-root .asb-nav button[aria-current="page"]::after{content:"";position:absolute;bottom:3px;left:39px;width:24px;height:2px;border-radius:1px;background:var(--board-amber);}
+#asb-root .asb-nav button[aria-current="page"]::after{content:"";position:absolute;bottom:3px;left:28px;width:24px;height:2px;border-radius:1px;background:var(--board-amber);}
 #asb-root .asb-nav[hidden],#asb-root .market-position[hidden]{display:none;}
 #asb-root .asb-keybar{position:absolute;top:var(--board-hintY);left:36px;right:36px;display:flex;align-items:center;justify-content:center;gap:20px;color:var(--board-muted);z-index:3;white-space:nowrap;font-family:var(--board-text);font-size:var(--board-fontText);line-height:var(--board-fontTextLine);font-weight:400;}
 #asb-root .asb-keybar .is-off{color:var(--board-muted);}
@@ -320,11 +393,12 @@
   #asb-root .flash-up,#asb-root .flash-down{animation:none;}
 }
 html.embed-screen,html.embed-screen body{width:480px;height:480px;min-height:0;background:#000;overflow:hidden;}
-html.embed-screen #asb-root,html.embed-screen #asb-root .asb-frame,html.embed-screen #asb-root .asb-scale,html.embed-screen #asb-root .asb-device{position:relative;inset:auto;width:480px;height:480px;min-height:0;max-width:none;margin:0;padding:0;display:block;transform:none!important;background:transparent;box-shadow:none;border-radius:0;}
-html.embed-screen #asb-root .asb-tools,html.embed-screen #asb-root .asb-key,html.embed-screen #asb-root .asb-usb,html.embed-screen #asb-root .asb-legend{display:none;}
+html.embed-screen #asb-root,html.embed-screen #asb-root .asb-workbench,html.embed-screen #asb-root .asb-frame,html.embed-screen #asb-root .asb-scale,html.embed-screen #asb-root .asb-device{position:relative;inset:auto;width:480px;height:480px;min-height:0;max-width:none;margin:0;padding:0;display:block;transform:none!important;background:transparent;box-shadow:none;border-radius:0;}
+html.embed-screen #asb-root .asb-tools,html.embed-screen #asb-root .asb-phone,html.embed-screen #asb-root .asb-key,html.embed-screen #asb-root .asb-usb,html.embed-screen #asb-root .asb-legend{display:none!important;}
 html.embed-screen #asb-root .asb-screen{border-radius:0;}
 </style>
 
+<div class="asb-workbench">
 <div class="asb-frame"><div class="asb-scale">
   <div class="asb-device" data-od-id="device">
     <span class="asb-usb" role="img" aria-label="USB-C 接口"></span>
@@ -382,6 +456,10 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
             <div class="asb-list" id="asb-wl"></div>
           </section>
 
+          <section class="asb-page" data-page="portfolio" data-od-id="page-portfolio" aria-label="持仓页">
+            <div class="asb-portfolio" id="asb-pf"></div>
+          </section>
+
           <section class="asb-page" data-page="settings" data-od-id="page-settings" aria-label="设置页">
             <div class="asb-settings" id="asb-set"></div>
           </section>
@@ -403,7 +481,64 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   <div class="asb-legend"><span>演示行情 · 12月1日分时回放</span><span>电量为演示值</span></div>
 </div></div>
 
+<aside class="asb-phone" id="asb-phone" aria-label="模拟 ESP32 板载手机管理页" hidden>
+  <div class="asb-phone-hd">
+    <div><h3>A 股看板 · 持仓管理</h3><small>模拟板载局域网页 http://192.168.1.23/#portfolio</small></div>
+    <button type="button" class="p-close" id="pf-phone-close">收起</button>
+  </div>
+  <div class="p-sec">
+    <h4>已录入持仓 <small id="pf-phone-count">0 / 20</small></h4>
+    <div class="p-list" id="pf-phone-list"></div>
+    <div class="p-row" style="margin-top:8px">
+      <label>账户可用资金（元，0 表示不计现金）<input id="pf-cash-input" type="number" min="0" max="999999999" step="0.01" value="50000"></label>
+      <button type="button" class="p-btn" id="pf-cash-apply">应用资金</button>
+      <button type="button" class="p-btn" id="pf-reset-demo">恢复演示</button>
+    </div>
+  </div>
+  <div class="p-sec">
+    <h4 id="pf-form-title">添加 / 修改持仓 <small>股票 · ETF · 转债（指数不可持仓）</small></h4>
+    <div class="p-chips" id="pf-quick-chips" aria-label="快捷选股"></div>
+    <form id="pf-phone-form">
+      <div class="p-row">
+        <label>市场<select id="pf-mkt"><option value="SH">沪 · SH</option><option value="SZ">深 · SZ</option></select></label>
+        <label>品种<select id="pf-kind"><option value="股票">股票</option><option value="ETF">ETF</option><option value="转债">转债</option></select></label>
+        <label>六位代码<input id="pf-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="600519" required></label>
+      </div>
+      <label>证券名称<input id="pf-name" maxlength="20" placeholder="如 贵州茅台" required></label>
+      <div class="p-row">
+        <label><span id="pf-qty-label">持仓数量（股）</span><input id="pf-qty" type="number" min="1" max="100000000" step="1" placeholder="100" required></label>
+        <label>综合成本单价（元，支持 0/负数）<input id="pf-cost" type="number" min="-99999.999" max="999999.999" step="0.001" placeholder="1452.30" required></label>
+      </div>
+      <div class="p-chips" style="margin-top:6px">
+        <button type="button" class="p-chip" data-qty-add="100">+100</button>
+        <button type="button" class="p-chip" data-qty-add="500">+500</button>
+        <button type="button" class="p-chip" data-qty-add="1000">+1000</button>
+        <button type="button" class="p-chip" id="pf-fill-last">填入现价作参考</button>
+      </div>
+      <details id="pf-calc-box">
+        <summary>加减仓摊薄成本计算器（前端辅助，不占固件算力）</summary>
+        <div class="p-row" style="margin-top:6px">
+          <label>方向<select id="pf-calc-side"><option value="buy">买入加仓</option><option value="sell">卖出减仓</option></select></label>
+          <label>变动数量<input id="pf-calc-qty" type="number" min="1" step="1" placeholder="100"></label>
+          <label>成交均价<input id="pf-calc-px" type="number" min="0.001" step="0.001" placeholder="1480.00"></label>
+        </div>
+        <button type="button" class="p-btn sm" id="pf-calc-apply" style="margin-top:6px">按本次成交重算数量与摊薄成本</button>
+      </details>
+      <div class="p-preview" id="pf-preview">选择上方证券或输入数量与成本单价，查看实时验算。</div>
+      <div class="p-row" style="margin-top:8px">
+        <button type="submit" class="p-btn primary" id="pf-submit">保存并同步到 ESP32 屏幕</button>
+        <button type="button" class="p-btn" id="pf-cancel" hidden>取消编辑</button>
+      </div>
+      <p class="p-msg" id="pf-phone-msg" role="status"></p>
+    </form>
+  </div>
+</aside>
+</div>
+
 <div class="asb-tools" role="group" aria-label="原型模拟器">
+  <div class="control-row">
+    <button type="button" class="phone-toggle" id="asb-phone-toggle" aria-pressed="false">📱 手机端持仓管理（模拟 ESP32 局域网录入）</button>
+  </div>
   <div class="control-row"><span id="asb-pose-label">实物摆放</span><div class="seg" id="asb-poses" role="group" aria-labelledby="asb-pose-label"></div></div>
   <div class="control-row"><span id="asb-mode-label">方向模式</span><div class="seg" id="asb-modes" role="group" aria-labelledby="asb-mode-label"></div></div>
   <p class="hint" id="asb-pose-status" role="status"></p>
@@ -453,16 +588,17 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     { sym: 'SZ399006', name: '创业板指', short: '创业板', code: '399006', last: 2422.30, prev: 2412.10, open: 2405.62, amount: null, index: true }
   ];
   var STOCKS = [
-    { sym: 'SH600519', name: '贵州茅台', code: '600519', last: 1481.06, prev: 1465.50, open: 1464.33, vol: '3.86万手', amt: '56.80亿', turn: '0.31%', pe: '22.53',
+    { sym: 'SH600519', name: '贵州茅台', code: '600519', kind: '股票', last: 1481.06, prev: 1465.50, open: 1464.33, vol: '3.86万手', amt: '56.80亿', turn: '0.31%', pe: '22.53',
       book: { bids: [[1481.00, 19], [1480.96, 8], [1480.95, 1], [1480.71, 1], [1480.60, 1]], asks: [[1481.06, 0], [1481.17, 1], [1481.20, 1], [1481.66, 1], [1481.96, 1]] } },
-    { sym: 'SZ300308', name: '中际旭创', code: '300308', last: 168.90, prev: 153.55, tag: '涨停' },
-    { sym: 'SZ300750', name: '宁德时代', code: '300750', last: 268.50, prev: 262.41 },
-    { sym: 'SH688981', name: '中芯国际', code: '688981', last: 98.77, prev: 97.94 },
-    { sym: 'SH600900', name: '长江电力', code: '600900', last: 28.36, prev: 28.30 },
-    { sym: 'SH510300', name: '沪深300ETF华泰柏瑞', code: '510300', last: 4.159, prev: 4.183, dec: 3 },
-    { sym: 'SZ000001', name: '平安银行', code: '000001', last: 12.16, prev: 12.22 },
-    { sym: 'SH600036', name: '招商银行', code: '600036', last: 42.18, prev: 42.66 },
-    { sym: 'SZ002230', name: '科大讯飞', code: '002230', last: 58.42, prev: 59.60 }
+    { sym: 'SZ300308', name: '中际旭创', code: '300308', kind: '股票', last: 168.90, prev: 153.55, tag: '涨停' },
+    { sym: 'SZ300750', name: '宁德时代', code: '300750', kind: '股票', last: 268.50, prev: 262.41 },
+    { sym: 'SH688981', name: '中芯国际', code: '688981', kind: '股票', last: 98.77, prev: 97.94 },
+    { sym: 'SH600900', name: '长江电力', code: '600900', kind: '股票', last: 28.36, prev: 28.30 },
+    { sym: 'SH510300', name: '沪深300ETF华泰柏瑞', code: '510300', kind: 'ETF', last: 4.159, prev: 4.183, dec: 3 },
+    { sym: 'SZ000001', name: '平安银行', code: '000001', kind: '股票', last: 12.16, prev: 12.22 },
+    { sym: 'SH600036', name: '招商银行', code: '600036', kind: '股票', last: 42.18, prev: 42.66 },
+    { sym: 'SZ002230', name: '科大讯飞', code: '002230', kind: '股票', last: 58.42, prev: 59.60 },
+    { sym: 'SH113050', name: '南银转债', code: '113050', kind: '转债', last: 118.520, prev: 117.860, dec: 3, unstarred: true }
   ];
   // 行业板块快照演示，成交额单位为亿元；保留素材源时用于缓存及重试。
   var HEAT_SAMPLE = { source: '东财', stamp: '12-01 15:00', rows: [
@@ -627,6 +763,12 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     svgEl('path', { d: dd + 'L' + pw + ' ' + (pt + pph) + 'L0 ' + (pt + pph) + 'Z', fill: 'url(#' + id + ')' }, svg);
     svgEl('path', { d: dd, fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, svg);
     svgEl('path', { d: o.avg.map(function (v, j) { return (j ? 'L' : 'M') + X(j).toFixed(1) + ' ' + Y(v).toFixed(1); }).join(''), fill: 'none', stroke: 'var(--asb-accent)', 'stroke-width': 1.3 }, svg);
+    var posLine = pfBySym(o.sym);
+    if (posLine && !pfState.priv && posLine.cost > 0 && posLine.cost >= mn && posLine.cost <= mx) {
+      var cy = Y(posLine.cost);
+      svgEl('line', { x1: 0, x2: pw, y1: cy, y2: cy, stroke: 'var(--board-blue)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }, svg);
+      text(svg, 4, Math.max(pt + 11, cy - 4), '成本 ' + fmt(posLine.cost, d), 'start', 'var(--board-blue)');
+    }
     svgEl('circle', { cx: pw, cy: Y(s[N - 1]), r: 3, fill: color }, svg);
     text(svg, pw + 8, Y(o.iHigh) + 4, fmt(o.iHigh, d));
     if (Math.abs(Y(o.prev) - Y(o.iHigh)) > 12 && Math.abs(Y(o.prev) - Y(o.iLow)) > 12) text(svg, pw + 8, Y(o.prev) + 4, fmt(o.prev, d), 'start', 'var(--asb-fg-2)');
@@ -659,6 +801,12 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
       k[m[0]].forEach(function (v, i) { if (v == null) return; dd += (started ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); started = true; });
       svgEl('path', { d: dd, fill: 'none', stroke: m[1], 'stroke-width': m[2] }, svg);
     });
+    var posK = pfBySym(o.sym);
+    if (posK && !pfState.priv && posK.cost > 0 && posK.cost >= mn && posK.cost <= mx) {
+      var ky = Y(posK.cost);
+      svgEl('line', { x1: 0, x2: pw, y1: ky, y2: ky, stroke: 'var(--board-blue)', 'stroke-width': 1.3, 'stroke-dasharray': '4 3' }, svg);
+      text(svg, 4, Math.max(pt + 12, ky - 4), '成本 ' + fmt(posK.cost, d), 'start', 'var(--board-blue)');
+    }
     [['MA5', k.ma5[n - 1], 'var(--asb-accent)'], ['MA10', k.ma10[n - 1], 'var(--asb-fg-2)'], ['MA20', k.ma20[n - 1], 'var(--asb-fg-2)']].forEach(function (m, i) { text(svg, i * 92, 12, m[0] + ' ' + fmt(m[1], d), 'start', m[2]); });
     text(svg, pw + 8, pt + 4, fmt(mx - pad, d)); text(svg, pw + 8, pt + ph + 4, fmt(mn + pad, d));
     text(svg, 0, H - 3, dates[0]); text(svg, pw / 2, H - 3, dates[Math.floor(dates.length / 2)], 'middle'); text(svg, pw, H - 3, dates[dates.length - 1], 'end');
@@ -670,10 +818,118 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   }
 
   /* ---------- 状态 ---------- */
-  var PAGES = ['clock', 'market', 'watchlist', 'settings'], PAGES_CN = ['时钟', '大盘', '自选', '设置'], HOME = 1;
+  var PAGES = ['clock', 'market', 'watchlist', 'portfolio', 'settings'], PAGES_CN = ['时钟', '大盘', '自选', '持仓', '设置'], HOME = 1;
   var PERIODS = ['分时', '日K', '周K', '月K'];
   var S = { index: HOME, detail: null, period: '分时', state: h.st || 'normal', off: false, watchOrder: null,
     pin: !!h.st, star: {}, tick: h.t !== '0', swiped: false, sub: h.p === 'market' && h.sub === 'heat' ? 'heat' : 'index', menu: null };
+  var sampleView = h.t === '0' || h.embed === 'screen';
+  var PF_KEY = 'asb.prototype.portfolio.v1';
+  var DEFAULT_PORTFOLIO = [
+    { sym: 'SH600519', qty: 100, cost: 1452.30, unit: '股', est: false },
+    { sym: 'SZ300750', qty: 500, cost: 255.00, unit: '股', est: false },
+    { sym: 'SH510300', qty: 10000, cost: 4.210, unit: '份', est: false },
+    { sym: 'SH600036', qty: 600, cost: 40.80, unit: '股', est: false },
+    { sym: 'SH113050', qty: 100, cost: 115.200, unit: '张', est: false }
+  ];
+  var DEFAULT_CASH = 50000;
+  var PF_SORTS = [['mv', '市值 ↓'], ['pnl', '浮盈% ↓'], ['day', '今日 ↓'], ['manual', '手动顺序']];
+  var PF_COLS = [['pnl', '浮动盈亏'], ['day', '当日盈亏'], ['val', '市值占比']];
+  var pfState = {
+    items: DEFAULT_PORTFOLIO.map(function (x) { return Object.assign({}, x); }),
+    cash: DEFAULT_CASH,
+    sort: ['mv', 'pnl', 'day', 'manual'].includes(h.psort) ? h.psort : 'mv',
+    col: ['pnl', 'day', 'val'].includes(h.col) ? h.col : 'pnl',
+    priv: h.priv === '1',
+    editingSym: null,
+    phoneOpen: h.drawer === '1' && h.embed !== 'screen'
+  };
+  function unitOfKind(kind) { return kind === 'ETF' ? '份' : kind === '转债' ? '张' : '股'; }
+  function ensureSecurity(sym, name, kind) {
+    if (bySym[sym]) return bySym[sym];
+    var dec = kind === 'ETF' || kind === '转债' ? 3 : 2;
+    var r = rng(seedOf(sym));
+    var basePx = kind === 'ETF' ? +(1.2 + r() * 4).toFixed(3) : kind === '转债' ? +(105 + r() * 35).toFixed(3) : +(10 + r() * 80).toFixed(2);
+    var prev = +(basePx * (1 + (r() - 0.5) * 0.03)).toFixed(dec);
+    var sec = { sym: sym, name: name || sym, code: sym.slice(2), kind: kind || '股票', last: basePx, prev: prev, open: prev, dec: dec, unstarred: true };
+    sec.vol = '1.20万手'; sec.amt = '1.52亿'; sec.turn = '1.15%'; sec.pe = '24.80';
+    sec.book = { bids: [[prev, 12], [prev, 8], [prev, 5], [prev, 4], [prev, 2]], asks: [[basePx, 10], [basePx, 7], [basePx, 5], [basePx, 3], [basePx, 2]] };
+    intraday(sec);
+    STOCKS.push(sec); bySym[sym] = sec;
+    return sec;
+  }
+  if (!sampleView) try {
+    var savedPf = JSON.parse(localStorage.getItem(PF_KEY) || 'null');
+    if (savedPf && Array.isArray(savedPf.items)) {
+      pfState.items = savedPf.items.filter(function (x) { return x && /^(SH|SZ)[0-9]{6}$/.test(x.sym) && x.qty > 0 && Number.isFinite(x.cost); }).slice(0, 20).map(function (x) {
+        ensureSecurity(x.sym, x.name, x.kind);
+        return { sym: x.sym, qty: Math.round(x.qty), cost: +x.cost, unit: x.unit || unitOfKind(x.kind), est: !!x.est };
+      });
+      if (Number.isFinite(savedPf.cash) && savedPf.cash >= 0) pfState.cash = +savedPf.cash;
+      if (typeof savedPf.priv === 'boolean' && h.priv == null) pfState.priv = savedPf.priv;
+      if (['mv', 'pnl', 'day', 'manual'].includes(savedPf.sort) && !h.psort) pfState.sort = savedPf.sort;
+      if (['pnl', 'day', 'val'].includes(savedPf.col) && !h.col) pfState.col = savedPf.col;
+    }
+  } catch (_) {}
+  function savePortfolio() {
+    if (sampleView) return;
+    try {
+      localStorage.setItem(PF_KEY, JSON.stringify({
+        items: pfState.items.map(function (x) {
+          var o = bySym[x.sym];
+          return { sym: x.sym, name: o ? o.name : x.sym, kind: o ? o.kind : '股票', qty: x.qty, cost: x.cost, unit: x.unit, est: !!x.est };
+        }),
+        cash: pfState.cash, priv: pfState.priv, sort: pfState.sort, col: pfState.col
+      }));
+    } catch (_) {}
+  }
+  function pfBySym(sym) {
+    if (S.state === 'empty') return null;
+    return pfState.items.find(function (x) { return x.sym === sym; }) || null;
+  }
+  function valCls(v) { return !Number.isFinite(v) ? 'flat' : v > 0.00001 ? 'up' : v < -0.00001 ? 'down' : 'flat'; }
+  function fmtCompactMoney(n, signed) {
+    if (!Number.isFinite(n)) return '—';
+    var a = Math.abs(n), pre = n < -0.00001 ? '-' : (signed && n > 0.00001 ? '+' : (signed ? '+' : ''));
+    if (a >= 1000000) return pre + (a / 10000).toFixed(1) + '万';
+    if (a >= 100000) return pre + (a / 10000).toFixed(2) + '万';
+    return pre + fm(a, a >= 1000 ? 0 : 2);
+  }
+  function computePortfolio() {
+    var list = S.state === 'empty' ? [] : pfState.items;
+    var rows = [], totalMv = 0, totalPnl = 0, totalCostPos = 0, totalDayPnl = 0, totalPrevBase = 0, validCount = 0, hasEst = false;
+    var haveQuotes = quoteIndex != null && S.state !== 'loading';
+    list.forEach(function (item, idx) {
+      var o = bySym[item.sym];
+      var valid = haveQuotes && o && Number.isFinite(o.last) && o.last > 0;
+      var costMilli = Math.round(item.cost * 10000);
+      var cost = costMilli / 10000;
+      var mv = valid ? o.last * item.qty : NaN;
+      var costAmt = cost * item.qty;
+      var pnl = valid ? (o.last - cost) * item.qty : NaN;
+      var pnlPct = valid && cost > 0 ? (o.last - cost) / cost * 100 : null;
+      var dayValid = valid && Number.isFinite(o.prev) && o.prev > 0;
+      var dayPnl = dayValid ? (o.last - o.prev) * item.qty : NaN;
+      var dayPct = dayValid ? (o.last - o.prev) / o.prev * 100 : NaN;
+      if (valid) {
+        validCount++; totalMv += mv; totalPnl += pnl;
+        if (cost > 0) totalCostPos += costAmt;
+      }
+      if (dayValid) { totalDayPnl += dayPnl; totalPrevBase += o.prev * item.qty; }
+      if (item.est) hasEst = true;
+      rows.push({ item: item, o: o, idx: idx, valid: valid, mv: mv, cost: cost, costAmt: costAmt, pnl: pnl, pnlPct: pnlPct, dayValid: dayValid, dayPnl: dayPnl, dayPct: dayPct, weight: 0 });
+    });
+    var cash = pfState.cash > 0 ? pfState.cash : 0;
+    var totalAsset = totalMv + cash;
+    var weightBase = cash > 0 ? totalAsset : totalMv;
+    rows.forEach(function (r) { r.weight = r.valid && weightBase > 0 ? r.mv / weightBase * 100 : 0; });
+    var totalPnlPct = totalCostPos > 0 ? totalPnl / totalCostPos * 100 : null;
+    var dayBase = totalPrevBase + cash;
+    var totalDayPct = dayBase > 0 ? totalDayPnl / dayBase * 100 : null;
+    var investRatio = totalAsset > 0 ? totalMv / totalAsset * 100 : 0;
+    return { rows: rows, totalMv: totalMv, cash: cash, totalAsset: totalAsset, investRatio: investRatio,
+      totalPnl: totalPnl, totalPnlPct: totalPnlPct, totalDayPnl: totalDayPnl, totalDayPct: totalDayPct,
+      validCount: validCount, totalCount: list.length, hasEst: hasEst };
+  }
   var heatCache = S.state === 'loading' || S.state === 'noheat' ? null : HEAT_SAMPLE;
   var heatSelection = null, heatRetryTimer, heatTimer, indicatorTimer;
   var settingsScroll = 0, touchTarget = 0, setupAP = false, savedTimer;
@@ -683,7 +939,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   var VIEWS = {};
   PAGES.forEach(function (p) { VIEWS[p] = $('.asb-page[data-page="' + p + '"]', root); });
   var track = $('#asb-track'), detail = $('#asb-detail'), screen = $('#asb-screen'), keybar = $('#asb-keybar'), nav = $('#asb-nav'), off = $('#asb-off');
-  var marketBody = $('#asb-market-body'), indicator = $('#asb-market-position'), settingsBox = $('#asb-set');
+  var marketBody = $('#asb-market-body'), indicator = $('#asb-market-position'), settingsBox = $('#asb-set'), portfolioBox = $('#asb-pf');
   function snapshotSource() { return prefs.source === '自动切换' ? '腾讯' : prefs.source; }
   function marketActive() { return PAGES[S.index] === 'market' && !S.detail && !S.off; }
   function heatActive() { return marketActive() && S.sub === 'heat' && document.visibilityState !== 'hidden'; }
@@ -717,7 +973,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     var d = new Date(h.t === '0' ? Date.UTC(2026, 11, 2, 10) : Date.now() + 8 * 3600000); // UTC 字段表示北京时间。
     var t = d.toISOString().slice(11, 16), stage = mktState(d), st = $('.asb-status');
     var page = PAGES[S.index], clockPage = page === 'clock' && !S.detail;
-    var boardHeader = $('#asb-board-header'), boardPage = !S.detail && (page === 'market' || page === 'settings');
+    var boardHeader = $('#asb-board-header'), boardPage = !S.detail && (page === 'market' || page === 'portfolio' || page === 'settings');
     screen.classList.toggle('is-clock', clockPage);
     screen.classList.toggle('has-menu', !!S.menu);
     boardHeader.hidden = !boardPage; st.hidden = boardPage;
@@ -726,9 +982,10 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
       var heat = page === 'market' && S.sub === 'heat';
       boardHeader.dataset.page = heat ? 'heat' : page;
       $('.board-back', boardHeader).hidden = !S.menu;
-      $('#asb-board-title').textContent = page === 'settings' ? menuTitle() : heat ? '板块热力' : '指数行情';
+      $('#asb-board-title').textContent = page === 'settings' ? menuTitle() : page === 'portfolio' ? '持仓' : heat ? '板块热力' : '指数行情';
       var status = navigator.onLine === false ? '离线' : S.state === 'error' ? '源异常' : quoteSource;
       $('#asb-board-status').textContent = page === 'settings' ? (savedTimer ? '已保存' : status + '  ' + t) :
+        page === 'portfolio' ? (navigator.onLine === false ? '离线快照' : S.state === 'error' ? '源异常' : stage + ' · ' + status) :
         heat ? (navigator.onLine === false ? '离线' : stage) : stage + ' · ' + status;
     }
     $('#asb-time').textContent = t;
@@ -747,7 +1004,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
       return '<div><span class="n">' + o.name + '</span><span class="v num" data-f="px-' + o.sym + '">' + (hasPrice ? fmt(o.last) : '—') + '</span><span class="c num ' + (hasChange ? cls(o) : 'flat') + '" data-f="ch-' + o.sym + '">' + (hasChange ? sgn(pct(o), 2, '%') : '—') + '</span></div>';
     }).join('');
   }
-  STOCKS.forEach(function (o) { S.star[o.sym] = true; });
+  STOCKS.forEach(function (o) { if (!o.unstarred) S.star[o.sym] = true; });
   function watchMembers() { return S.state === 'empty' ? [] : STOCKS.concat(IDX).filter(function (o) { return S.star[o.sym]; }); }
   function renderSample() {
     var rows = quoteIndex == null || S.state === 'loading' ? [] : watchMembers().filter(function (o) {
@@ -850,6 +1107,85 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     if (order !== '手动顺序') list.sort(function (a, b) { return order === '涨幅降序' ? pct(b) - pct(a) : pct(a) - pct(b); });
     box.innerHTML = list.map(function (o) { return '<button type="button" class="asb-row" data-sym="' + o.sym + '" aria-label="' + esc(o.name) + ' ' + fmt(o.last, o.dec) + '，' + sgn(pct(o), 2, '%') + '">' + rowHTML(o) + '</button>'; }).join('');
   }
+  function pfSortLabel() { var f = PF_SORTS.find(function (x) { return x[0] === pfState.sort; }); return f ? f[1] : '市值 ↓'; }
+  function pfColLabel() { var f = PF_COLS.find(function (x) { return x[0] === pfState.col; }); return f ? f[1] : '浮动盈亏'; }
+  function renderPortfolio() {
+    if (!portfolioBox) return;
+    if (S.state === 'loading') {
+      portfolioBox.innerHTML = srStatus('正在加载持仓行情') +
+        '<div class="pf-sk-hero"><div class="sk-t" style="width:45%;height:18px">总市值</div><div class="sk-t" style="width:65%;height:28px">361,106.00</div><div class="sk-t" style="width:100%;height:18px">累计浮盈</div></div>' +
+        '<div class="pf-bar"><div class="sk-b" style="width:128px;height:30px"></div><div class="sk-b" style="width:128px;height:30px"></div></div>' +
+        '<div class="pf-list">' + '<div class="pf-sk-row"><div><div class="sk-t" style="width:110px;height:20px">贵州茅台</div><div class="sk-t" style="width:130px;height:14px;margin-top:6px">SH 600519</div></div><div><div class="sk-t" style="width:82px;height:20px">1481.06</div><div class="sk-t" style="width:72px;height:14px;margin-top:6px">+1.98%</div></div></div>'.repeat(3) + '</div>';
+      return;
+    }
+    var pf = computePortfolio();
+    if (!pf.totalCount) {
+      portfolioBox.innerHTML = '<div class="pf-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M16 12.5h5M7 6V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1"/></svg><h3>暂无持仓</h3><p>手机连接同一 Wi-Fi，在浏览器打开看板地址录入证券、数量与成本价；市值与盈亏由设备本地实时计算。</p><button type="button" class="pf-cta" data-act="pf-pair">查看手机管理地址</button></div>';
+      return;
+    }
+    var priv = pfState.priv;
+    var mvText = priv ? '****' : fm(pf.totalMv, 2);
+    var dayCls = valCls(pf.totalDayPnl);
+    var dayAmtText = priv ? '****' : fmtCompactMoney(pf.totalDayPnl, true);
+    var dayPctText = pf.totalDayPct == null ? '—' : sgn(pf.totalDayPct, 2, '%');
+    var pnlCls = valCls(pf.totalPnl);
+    var pnlAmtText = priv ? '****' : fmtCompactMoney(pf.totalPnl, true);
+    var pnlPctText = pf.totalPnlPct == null ? '—' : sgn(pf.totalPnlPct, 2, '%');
+    var topTitle = pf.cash > 0 ? '持仓总市值 · 仓位 ' + pf.investRatio.toFixed(1) + '%' : '持仓总市值';
+    var metaText = pf.validCount + '/' + pf.totalCount + '只' + (pf.hasEst ? ' · 含估' : '') + ' · ' + quoteStamp().slice(6);
+    var sorted = pf.rows.slice();
+    if (pfState.sort === 'mv') sorted.sort(function (a, b) { return (b.mv || -1) - (a.mv || -1); });
+    else if (pfState.sort === 'pnl') sorted.sort(function (a, b) { return (b.pnlPct == null ? -1e9 : b.pnlPct) - (a.pnlPct == null ? -1e9 : a.pnlPct); });
+    else if (pfState.sort === 'day') sorted.sort(function (a, b) { return (b.dayPnl || -1e9) - (a.dayPnl || -1e9); });
+    var allocHtml = sorted.filter(function (r) { return r.valid && r.mv > 0; }).map(function (r) {
+      var w = pf.totalMv > 0 ? r.mv / pf.totalMv * 100 : 0;
+      var c = valCls(r.pnl);
+      var bg = c === 'up' ? 'var(--asb-up)' : c === 'down' ? 'var(--asb-down)' : 'var(--asb-flat)';
+      return '<i style="width:' + w.toFixed(2) + '%;background:' + bg + '"></i>';
+    }).join('');
+    var bannerHtml = S.state === 'error' ? '<div class="asb-banner" role="alert" style="margin:0 0 6px"><span>' + quoteErrorText() + '</span><button type="button" data-act="retry">重试</button></div>' : '';
+    var heroHtml = '<section class="pf-hero" aria-label="持仓总览">' +
+      '<div class="pf-hero-top"><span>' + topTitle + '</span><button type="button" class="pf-priv" data-act="pf-priv" aria-pressed="' + priv + '">' + (priv ? '显示' : '隐藏') + '</button></div>' +
+      '<div class="pf-hero-main"><span class="pf-mv num">' + mvText + '</span><span class="pf-day">今日 <strong class="num ' + dayCls + '">' + dayAmtText + '</strong> <span class="num ' + dayCls + '">' + dayPctText + '</span></span></div>' +
+      '<div class="pf-hero-sub"><span>浮盈 <strong class="num ' + pnlCls + '">' + pnlAmtText + '</strong> <span class="num ' + pnlCls + '">(' + pnlPctText + ')</span></span><span class="pf-meta">' + metaText + '</span></div>' +
+      '<div class="pf-alloc" aria-hidden="true">' + allocHtml + '</div>' +
+      '</section>';
+    var barHtml = '<div class="pf-bar">' +
+      '<button type="button" data-act="pf-sort">排序 · <strong>' + pfSortLabel() + '</strong></button>' +
+      '<button type="button" data-act="pf-col">列 · <strong>' + pfColLabel() + '</strong></button>' +
+      '</div>';
+    var rowsHtml = sorted.map(function (r) {
+      var o = r.o, d = o ? (o.dec || 2) : 2;
+      var symLbl = r.item.sym.slice(0, 2) + '.' + r.item.sym.slice(2);
+      var qtyLbl = priv ? '****' : (r.item.qty + r.item.unit);
+      var costLbl = priv ? '本 ****' : ('本 ' + fmt(r.cost, d));
+      var pxText = r.valid ? fmt(o.last, d) : '—';
+      var pxCls = r.valid ? cls(o) : 'flat';
+      var v1 = '—', v2 = '—', v1Cls = 'flat', v2Cls = 'flat';
+      if (r.valid) {
+        if (pfState.col === 'pnl') {
+          v1Cls = v2Cls = valCls(r.pnl);
+          v1 = priv ? '****' : fmtCompactMoney(r.pnl, true);
+          v2 = r.cost <= 0 ? '负成本' : (r.pnlPct == null ? '—' : sgn(r.pnlPct, 2, '%'));
+        } else if (pfState.col === 'day') {
+          v1Cls = v2Cls = valCls(r.dayPnl);
+          v1 = priv ? '****' : fmtCompactMoney(r.dayPnl, true);
+          v2 = r.dayValid ? sgn(r.dayPct, 2, '%') : '—';
+        } else {
+          v1Cls = ''; v2Cls = 'flat';
+          v1 = priv ? '****' : fmtCompactMoney(r.mv, false);
+          v2 = '仓 ' + r.weight.toFixed(1) + '%';
+        }
+      }
+      var estTag = r.item.est ? '<span class="pf-est">估</span>' : '';
+      return '<button type="button" class="pf-row" data-sym="' + r.item.sym + '" aria-label="' + esc(o ? o.name : r.item.sym) + '，持仓 ' + qtyLbl + '，现价 ' + pxText + '">' +
+        '<div class="c1"><div class="nm"><span class="t">' + esc(o ? o.name : r.item.sym) + '</span>' + estTag + '</div><div class="sub">' + symLbl + ' · ' + qtyLbl + '</div></div>' +
+        '<div class="c2"><div class="px num ' + pxCls + '" data-f="px-' + r.item.sym + '">' + pxText + '</div><div class="cost num">' + costLbl + '</div></div>' +
+        '<div class="c3"><div class="v1 num ' + v1Cls + '">' + v1 + '</div><div class="v2 num ' + v2Cls + '">' + v2 + '</div></div>' +
+        '</button>';
+    }).join('');
+    portfolioBox.innerHTML = bannerHtml + heroHtml + barHtml + '<div class="pf-list">' + rowsHtml + '</div>';
+  }
   var choices = {
     mode: ['fixed', 'auto', 'edge'], edge: ['top', 'left', 'right', 'bottom'],
     source: ['自动切换', '腾讯', '新浪'], refresh: [1, 3, 5, 10, 30], color: ['红涨绿跌', '绿涨红跌'],
@@ -857,7 +1193,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   };
   var quoteTimer, sleepTimer, previewDeadline = 0;
   function isMap(id) { return id.startsWith('map_'); }
-  function choicesFor(id) { return isMap(id) ? PAGES.slice(0, 3) : choices[id] || []; }
+  function choicesFor(id) { return isMap(id) ? PAGES.slice(0, 4) : choices[id] || []; }
   function settingVisible(id) { return id === 'edge' ? mode === 'fixed' : !isMap(id) || mode === 'edge'; }
   function valueOfSetting(id) {
     if (isMap(id)) return bindings[id.slice(4)];
@@ -970,6 +1306,22 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     var star = !!S.star[o.sym];
     var html = '<div class="asb-dscroll">' + head + '<button type="button" class="ib" data-act="star" aria-label="' + (star ? '从自选移除' : '加入自选') + '" aria-pressed="' + star + '"><svg viewBox="0 0 24 24" class="' + (star ? 'on' : '') + '" aria-hidden="true"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8z"/></svg></button></div>';
     html += '<div class="asb-hero"><div class="p num ' + cls(o) + '" data-f="px-' + o.sym + '">' + fmt(o.last, d) + '</div><div class="c num ' + cls(o) + '" data-f="dch-' + o.sym + '">' + sgn(chg(o), d) + '　' + sgn(pct(o), 2, '%') + '</div></div>';
+    var held = pfBySym(o.sym);
+    if (held) {
+      var pfNow = computePortfolio();
+      var rowNow = pfNow.rows.find(function (x) { return x.item.sym === o.sym; });
+      if (rowNow && rowNow.valid) {
+        var hp = pfState.priv, hCls = valCls(rowNow.pnl);
+        var hQtyCost = hp ? '**** / ****' : (held.qty + held.unit + ' / ' + fmt(rowNow.cost, d));
+        var hMv = hp ? '**** (' + rowNow.weight.toFixed(1) + '%)' : (fmtCompactMoney(rowNow.mv, false) + ' (' + rowNow.weight.toFixed(1) + '%)');
+        var hPnl = (hp ? '****' : fmtCompactMoney(rowNow.pnl, true)) + ' ' + (rowNow.cost <= 0 ? '负成本' : sgn(rowNow.pnlPct, 2, '%'));
+        html += '<div class="asb-pos-card" aria-label="我的持仓摘要">' +
+          '<div><div class="pk">持有 / 成本</div><div class="pv num">' + hQtyCost + '</div></div>' +
+          '<div><div class="pk">市值 / 占比</div><div class="pv num">' + hMv + '</div></div>' +
+          '<div><div class="pk">浮动盈亏</div><div class="pv num ' + hCls + '">' + hPnl + '</div></div>' +
+          '</div>';
+      }
+    }
     html += '<div class="asb-seg" role="tablist" aria-label="图表周期">' + PERIODS.map(function (p) { return '<button type="button" role="tab" data-per="' + p + '" aria-selected="' + (p === S.period) + '">' + p + '</button>'; }).join('') + '</div>';
     html += '<svg class="asb-chart" id="asb-d-chart" viewBox="0 0 424 132" role="img"></svg>';
     html += '<div class="asb-stats">' + [['今开', fmt(o.open, d)], ['最高', fmt(S.period === '分时' ? o.iHigh : Math.max(o.open, o.last), d)], ['最低', fmt(S.period === '分时' ? o.iLow : Math.min(o.open, o.last), d)], ['昨收', fmt(o.prev, d)]].map(function (kv) { return '<div><div class="k">' + kv[0] + '</div><div class="v num">' + kv[1] + '</div></div>'; }).join('') + '</div>';
@@ -1004,7 +1356,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     b.innerHTML = '<span>' + quoteErrorText() + '</span><button type="button" data-act="retry">重试</button>';
     var list = $('#asb-wl'); list.parentElement.insertBefore(b, list);
   }
-  function renderAll() { renderStatus(); renderClockIdx(); renderMarket(); renderWatchlist(); renderSettings(); renderDetail(); renderNav(); renderKeybar(); renderBanners(); }
+  function renderAll() { renderStatus(); renderClockIdx(); renderMarket(); renderWatchlist(); renderPortfolio(); renderSettings(); renderDetail(); renderNav(); renderKeybar(); renderBanners(); }
 
   /* ---------- 导航与输入 ---------- */
   function go(i, instant) {
@@ -1016,6 +1368,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
       renderMarket();
     }
     if (PAGES[S.index] === 'watchlist') { renderWatchlist(); renderBanners(); }
+    if (PAGES[S.index] === 'portfolio') { renderPortfolio(); }
     VIEWS[PAGES[S.index]].style.visibility = '';
     if (instant) { PAGES.forEach(function (p, k) { VIEWS[p].style.visibility = k === S.index ? '' : 'hidden'; }); track.style.transition = 'none'; }
     track.style.transform = 'translateX(' + (-S.index * 480) + 'px)';
@@ -1040,6 +1393,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     $('#asb-pages').style.visibility = ''; syncHeatRefresh();
     if (PAGES[S.index] === 'market') renderMarket();
     if (PAGES[S.index] === 'watchlist') { renderWatchlist(); renderBanners(); }
+    if (PAGES[S.index] === 'portfolio') renderPortfolio();
     setTimeout(function () { if (!S.detail) { detail.hidden = true; detail.innerHTML = ''; } }, reduceMotion ? 0 : 300);
   }
   function nextPeriod() {
@@ -1089,7 +1443,6 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   var fixedEdge = 'top', mode = 'fixed', preview = null, previewTimer;
   var configKey = 'asb.prototype.orientation.v1';
   // 只有固定样例从默认值开始，普通设置深链也应读回已保存的偏好。
-  var sampleView = h.t === '0' || h.embed === 'screen';
   if (!sampleView) try {
     var config = JSON.parse(localStorage.getItem(configKey) || '{}');
     if (Object.hasOwn(angles, config.fixed)) fixedEdge = config.fixed;
@@ -1208,6 +1561,20 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     if (act === 'settings-back') { closeMenu(); return; }
     if (act === 'confirm-edge' && preview) { confirmEdge(preview); return; }
     if (act === 'setup-ap') { setupAP = !setupAP; renderMenu(); return; }
+    if (act === 'pf-priv') { pfState.priv = !pfState.priv; savePortfolio(); renderPortfolio(); if (S.detail) renderDetail(); return; }
+    if (act === 'pf-sort') {
+      var si = PF_SORTS.findIndex(function (x) { return x[0] === pfState.sort; });
+      pfState.sort = PF_SORTS[(si + 1) % PF_SORTS.length][0];
+      savePortfolio(); renderPortfolio(); return;
+    }
+    if (act === 'pf-col') {
+      var ci = PF_COLS.findIndex(function (x) { return x[0] === pfState.col; });
+      pfState.col = PF_COLS[(ci + 1) % PF_COLS.length][0];
+      savePortfolio(); renderPortfolio(); return;
+    }
+    if (act === 'pf-pair') {
+      go(PAGES.indexOf('settings'), true); openMenu('pair'); return;
+    }
     if (t.id === 'asb-sort') {
       S.watchOrder = (S.watchOrder || prefs.sort) === '涨幅降序' ? '涨幅升序' : '涨幅降序'; renderWatchlist(); return;
     }
@@ -1247,7 +1614,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     if (e.button !== 0 || !e.isPrimary || pd) return;
     clearTimeout(settleTimer); S.swiped = false;
     armSleep();
-    var scroller = e.target.closest('.asb-pscroll,.asb-dscroll,.asb-settings');
+    var scroller = e.target.closest('.asb-pscroll,.asb-dscroll,.asb-settings,.asb-portfolio');
     pd = { id: e.pointerId, start: screenPoint(e), kind: 'tap', button: e.target.closest('button,[role="button"]'),
       scroller: scroller, scrollTop: scroller ? scroller.scrollTop : 0, market: marketActive() && marketBody.contains(e.target),
       chart: e.target.closest('#asb-d-chart,#asb-mk-chart') };
@@ -1334,6 +1701,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     if (e.key === 'Enter' && !S.detail && !S.menu && !S.off) {
       if (marketActive() && S.sub === 'index') openDetail(IDX[0].sym);
       else if (PAGES[S.index] === 'watchlist') { var first = $('#asb-wl [data-sym]'); if (first) openDetail(first.dataset.sym); }
+      else if (PAGES[S.index] === 'portfolio') { var firstPf = $('#asb-pf [data-sym]'); if (firstPf) openDetail(firstPf.dataset.sym); }
       return;
     }
     var m = { k: 'io18', K: 'io18', b: 'boot', B: 'boot', p: 'pwr', P: 'pwr' }[e.key];
@@ -1361,7 +1729,11 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
     });
     renderQuoteStatus();
     if (marketActive() && S.sub === 'index') renderIndex();
-    if (S.detail && bySym[S.detail].index && S.period === '分时') drawDetailChart();
+    if (PAGES[S.index] === 'portfolio' && !S.detail) renderPortfolio();
+    if (S.detail) {
+      if (bySym[S.detail].index && S.period === '分时') drawDetailChart();
+      else if (pfBySym(S.detail)) renderDetail();
+    }
   }
   function startQuoteTimer() {
     clearInterval(quoteTimer);
@@ -1394,17 +1766,204 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   function fit() { scaleBox.style.transform = 'scale(' + frame.getBoundingClientRect().width / scaleBox.offsetWidth + ')'; }
   if (window.ResizeObserver) new ResizeObserver(fit).observe(frame); else window.addEventListener('resize', fit);
 
+  /* ---------- 模拟板载手机管理页（持仓录入联调） ---------- */
+  var phoneEl = $('#asb-phone'), phoneToggle = $('#asb-phone-toggle');
+  function setPhoneOpen(open) {
+    pfState.phoneOpen = !!open && h.embed !== 'screen';
+    if (phoneEl) phoneEl.hidden = !pfState.phoneOpen;
+    if (phoneToggle) {
+      phoneToggle.setAttribute('aria-pressed', String(pfState.phoneOpen));
+      phoneToggle.textContent = pfState.phoneOpen ? '📱 收起手机端持仓管理' : '📱 手机端持仓管理（模拟 ESP32 局域网录入）';
+    }
+    if (pfState.phoneOpen) renderPhonePortal();
+  }
+  function updateQtyUnitLabel() {
+    var k = $('#pf-kind').value;
+    $('#pf-qty-label').textContent = '持仓数量（' + unitOfKind(k) + '）';
+  }
+  function updatePhonePreview() {
+    var box = $('#pf-preview');
+    if (!box) return;
+    var mkt = $('#pf-mkt').value, code = $('#pf-code').value.trim();
+    var qty = Number($('#pf-qty').value), cost = Number($('#pf-cost').value);
+    var sym = mkt + code, o = bySym[sym];
+    if (!/^[0-9]{6}$/.test(code) || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost)) {
+      box.textContent = o ? '当前参考价 ' + fmt(o.last, o.dec) + '，输入数量与成本单价后实时验算市值与浮盈。' : '选择上方证券或输入六位代码、数量与成本单价，查看实时验算。';
+      return;
+    }
+    var costAmt = cost * qty;
+    var textOut = '预计投入成本 ¥' + fm(costAmt, 2);
+    if (o && Number.isFinite(o.last)) {
+      var mv = o.last * qty, pnl = mv - costAmt;
+      var pctTxt = cost > 0 ? ' (' + sgn((o.last - cost) / cost * 100, 2, '%') + ')' : ' (负/零成本)';
+      textOut += ' · 按现价 ' + fmt(o.last, o.dec) + ' 算市值 ¥' + fm(mv, 2) + ' · 浮盈 ' + (pnl >= 0 ? '+¥' : '-¥') + fm(Math.abs(pnl), 2) + pctTxt;
+    }
+    box.textContent = textOut;
+  }
+  function resetPhoneForm() {
+    pfState.editingSym = null;
+    $('#pf-phone-form').reset();
+    $('#pf-mkt').disabled = $('#pf-code').disabled = false;
+    $('#pf-form-title').innerHTML = '添加 / 修改持仓 <small>股票 · ETF · 转债（指数不可持仓）</small>';
+    $('#pf-submit').textContent = '保存并同步到 ESP32 屏幕';
+    $('#pf-cancel').hidden = true;
+    updateQtyUnitLabel(); updatePhonePreview();
+  }
+  function fillPhoneForm(sym) {
+    var o = bySym[sym], held = pfState.items.find(function (x) { return x.sym === sym; });
+    if (!o) return;
+    $('#pf-mkt').value = sym.slice(0, 2); $('#pf-code').value = sym.slice(2);
+    $('#pf-kind').value = o.kind || '股票'; $('#pf-name').value = o.name;
+    updateQtyUnitLabel();
+    if (held) {
+      pfState.editingSym = sym;
+      $('#pf-qty').value = String(held.qty); $('#pf-cost').value = fmt(held.cost, o.dec || 2);
+      $('#pf-mkt').disabled = $('#pf-code').disabled = true;
+      $('#pf-form-title').innerHTML = '编辑持仓 · ' + esc(o.name) + ' <small>' + sym + '</small>';
+      $('#pf-submit').textContent = '更新并同步到 ESP32 屏幕';
+      $('#pf-cancel').hidden = false;
+    } else {
+      pfState.editingSym = null;
+      $('#pf-mkt').disabled = $('#pf-code').disabled = false;
+      if (!$('#pf-qty').value) $('#pf-qty').value = o.kind === 'ETF' ? '1000' : '100';
+      $('#pf-cost').value = fmt(o.last, o.dec || 2);
+      $('#pf-form-title').innerHTML = '添加持仓 · ' + esc(o.name) + ' <small>' + sym + '</small>';
+      $('#pf-submit').textContent = '加入并同步到 ESP32 屏幕';
+      $('#pf-cancel').hidden = true;
+    }
+    updatePhonePreview();
+  }
+  function renderPhonePortal() {
+    if (!phoneEl) return;
+    $('#pf-phone-count').textContent = pfState.items.length + ' / 20';
+    $('#pf-cash-input').value = String(pfState.cash);
+    var quick = $('#pf-quick-chips');
+    if (!quick.children.length) {
+      STOCKS.slice(0, 10).forEach(function (o) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'p-chip';
+        b.textContent = o.name.length > 6 ? o.name.slice(0, 6) : o.name;
+        b.onclick = function () { fillPhoneForm(o.sym); $('#pf-phone-msg').textContent = '已填入 ' + o.name + '（' + o.sym + '）'; };
+        quick.appendChild(b);
+      });
+    }
+    var listEl = $('#pf-phone-list');
+    if (!pfState.items.length) {
+      listEl.innerHTML = '<div class="p-item"><small>尚无持仓，可在下方快捷选股或手工录入。</small></div>';
+    } else {
+      listEl.innerHTML = pfState.items.map(function (it, idx) {
+        var o = bySym[it.sym], d = o ? (o.dec || 2) : 2;
+        return '<div class="p-item"><div><strong>' + esc(o ? o.name : it.sym) + '</strong><small>' + it.sym + ' · ' + it.qty + it.unit + ' · 成本 ' + fmt(it.cost, d) + (it.est ? ' · 盘中改仓(估)' : '') + '</small></div>' +
+          '<div class="p-item-acts"><button type="button" class="p-btn sm" data-pf-edit="' + it.sym + '">编辑</button>' +
+          '<button type="button" class="p-btn sm" data-pf-move="-1" data-pf-idx="' + idx + '"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" class="p-btn sm" data-pf-move="1" data-pf-idx="' + idx + '"' + (idx === pfState.items.length - 1 ? ' disabled' : '') + '>↓</button>' +
+          '<button type="button" class="p-btn sm" data-pf-del="' + idx + '">删</button></div></div>';
+      }).join('');
+    }
+    updateQtyUnitLabel(); updatePhonePreview();
+  }
+  function syncPortfolioFromPhone(msg) {
+    savePortfolio();
+    if (S.state === 'empty') setState('normal', S.pin);
+    renderPortfolio(); if (S.detail) renderDetail();
+    renderPhonePortal();
+    if (PAGES[S.index] !== 'portfolio' && !S.detail) go(PAGES.indexOf('portfolio'));
+    $('#pf-phone-msg').textContent = msg;
+  }
+  if (phoneEl) {
+    phoneToggle.onclick = function () { setPhoneOpen(!pfState.phoneOpen); };
+    $('#pf-phone-close').onclick = function () { setPhoneOpen(false); };
+    $('#pf-kind').onchange = function () { updateQtyUnitLabel(); updatePhonePreview(); };
+    ['pf-mkt', 'pf-code', 'pf-qty', 'pf-cost'].forEach(function (id) { $('#' + id).addEventListener('input', updatePhonePreview); });
+    $$('[data-qty-add]', phoneEl).forEach(function (b) {
+      b.onclick = function () {
+        var cur = Number($('#pf-qty').value) || 0;
+        $('#pf-qty').value = String(cur + Number(b.dataset.qtyAdd));
+        updatePhonePreview();
+      };
+    });
+    $('#pf-fill-last').onclick = function () {
+      var o = bySym[$('#pf-mkt').value + $('#pf-code').value.trim()];
+      if (o) { $('#pf-cost').value = fmt(o.last, o.dec || 2); updatePhonePreview(); }
+      else $('#pf-phone-msg').textContent = '演示库中无此代码现价，请直接输入成本单价。';
+    };
+    $('#pf-calc-apply').onclick = function () {
+      var curQty = Number($('#pf-qty').value) || 0, curCost = Number($('#pf-cost').value);
+      var dQty = Number($('#pf-calc-qty').value), dPx = Number($('#pf-calc-px').value);
+      var side = $('#pf-calc-side').value;
+      if (!Number.isInteger(dQty) || dQty <= 0 || !Number.isFinite(dPx) || dPx <= 0) {
+        $('#pf-phone-msg').textContent = '请输入有效的变动数量与成交均价。'; return;
+      }
+      if (!Number.isFinite(curCost)) curCost = dPx;
+      var newQty = side === 'buy' ? curQty + dQty : curQty - dQty;
+      if (newQty <= 0) { $('#pf-phone-msg').textContent = '卖出后数量需大于 0（清仓请直接点删除）。'; return; }
+      var newTotal = side === 'buy' ? (curQty * curCost + dQty * dPx) : (curQty * curCost - dQty * dPx);
+      $('#pf-qty').value = String(newQty);
+      $('#pf-cost').value = (newTotal / newQty).toFixed(3).replace(/0$/, '');
+      updatePhonePreview();
+      $('#pf-phone-msg').textContent = '已按本次' + (side === 'buy' ? '加仓' : '减仓') + '重算摊薄成本，点击下方按钮同步到设备。';
+    };
+    $('#pf-cancel').onclick = resetPhoneForm;
+    $('#pf-cash-apply').onclick = function () {
+      var v = Number($('#pf-cash-input').value);
+      if (!Number.isFinite(v) || v < 0) { $('#pf-phone-msg').textContent = '可用资金需大于等于 0。'; return; }
+      pfState.cash = Math.round(v * 100) / 100;
+      syncPortfolioFromPhone('已更新账户可用资金为 ¥' + fm(pfState.cash, 2) + '，左侧总仓位已重算。');
+    };
+    $('#pf-reset-demo').onclick = function () {
+      pfState.items = DEFAULT_PORTFOLIO.map(function (x) { return Object.assign({}, x); });
+      pfState.cash = DEFAULT_CASH; resetPhoneForm();
+      syncPortfolioFromPhone('已恢复 5 只默认演示持仓与 50,000 元可用资金。');
+    };
+    $('#pf-phone-list').onclick = function (e) {
+      var btn = e.target.closest('button'); if (!btn) return;
+      if (btn.dataset.pfEdit) { fillPhoneForm(btn.dataset.pfEdit); return; }
+      if (btn.dataset.pfMove) {
+        var idx = Number(btn.dataset.pfIdx), j = idx + Number(btn.dataset.pfMove);
+        if (j < 0 || j >= pfState.items.length) return;
+        var tmp = pfState.items[idx]; pfState.items[idx] = pfState.items[j]; pfState.items[j] = tmp;
+        pfState.sort = 'manual';
+        syncPortfolioFromPhone('已调整手动顺序并同步到看板。'); return;
+      }
+      if (btn.dataset.pfDel != null) {
+        var di = Number(btn.dataset.pfDel), removed = pfState.items.splice(di, 1)[0];
+        if (removed && pfState.editingSym === removed.sym) resetPhoneForm();
+        syncPortfolioFromPhone('已删除持仓 ' + (removed ? removed.sym : '') + '，看板已刷新。');
+      }
+    };
+    $('#pf-phone-form').onsubmit = function (e) {
+      e.preventDefault();
+      var mkt = $('#pf-mkt').value, kind = $('#pf-kind').value, code = $('#pf-code').value.trim(), name = $('#pf-name').value.trim();
+      var qty = Number($('#pf-qty').value), cost = Number($('#pf-cost').value);
+      if (!/^[0-9]{6}$/.test(code) || !name) { $('#pf-phone-msg').textContent = '请填写完整六位代码与证券名称。'; return; }
+      if ((mkt === 'SH' && code === '000001') || (mkt === 'SZ' && (code === '399001' || code === '399006'))) {
+        $('#pf-phone-msg').textContent = '指数不可直接作为持仓，如需跟踪指数请录入对应 ETF。'; return;
+      }
+      if (!Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost) || cost < -99999.999 || cost > 999999.999) {
+        $('#pf-phone-msg').textContent = '数量须为正整数，成本单价范围 -99999.999 ~ 999999.999。'; return;
+      }
+      var sym = mkt + code;
+      var sec = ensureSecurity(sym, name, kind);
+      sec.name = name; sec.kind = kind; sec.dec = kind === 'ETF' || kind === '转债' ? 3 : 2;
+      var exist = pfState.items.findIndex(function (x) { return x.sym === sym; });
+      if (exist < 0 && pfState.items.length >= 20) { $('#pf-phone-msg').textContent = '持仓上限为 20 只。'; return; }
+      var nextItem = { sym: sym, qty: qty, cost: Math.round(cost * 10000) / 10000, unit: unitOfKind(kind), est: true };
+      if (exist >= 0) pfState.items[exist] = nextItem; else pfState.items.push(nextItem);
+      resetPhoneForm();
+      syncPortfolioFromPhone('已同步 ' + name + '（' + qty + nextItem.unit + '，成本 ' + fmt(nextItem.cost, sec.dec) + '）到 ESP32 屏幕。');
+    };
+  }
+
   /* ---------- 初始化 ---------- */
   ['clock', 'watchlist'].forEach(function (p) { var v = VIEWS[p], w = document.createElement('div'); w.className = 'asb-pscroll'; while (v.firstChild) w.appendChild(v.firstChild); v.appendChild(w); });
   quoteSource = snapshotSource(); applyPreferences(); initOrientation();
   renderAll();
-  // 旧版持仓书签和未知页面都回到大盘首页。
   go(PAGES.includes(h.p) ? PAGES.indexOf(h.p) : HOME, true);
   if (h.s && bySym[h.s]) {
     openDetail(h.s);
     if (h.per && PERIODS.indexOf(h.per) >= 0) { S.period = h.per; $$('.asb-seg button', detail).forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-per') === h.per)); }); drawDetailChart(); }
   }
   if ('off' in h) toggleScreen();
+  setPhoneOpen(pfState.phoneOpen);
   startQuoteTimer(); armSleep(); fit();
 
   if (globalThis.Tweak) {
