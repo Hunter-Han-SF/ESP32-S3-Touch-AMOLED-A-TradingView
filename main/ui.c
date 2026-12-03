@@ -1,7 +1,9 @@
 #include "dashboard.h"
 #include "board.h"
 #include "board_display.h"
+#include "refresh.h"
 #include "ui_chart.h"
+#include "ui_design.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -14,6 +16,8 @@
 #include "lvgl.h"
 
 LV_FONT_DECLARE(dash_font);
+LV_FONT_DECLARE(dash_clock_font);
+LV_FONT_DECLARE(dash_caption_font);
 #if LV_FONT_MONTSERRAT_48
 #define BIG &lv_font_montserrat_48
 #elif LV_FONT_MONTSERRAT_40
@@ -27,8 +31,8 @@ LV_FONT_DECLARE(dash_font);
 #define NUMBER &dash_font
 #endif
 
-enum { WIDTH = 424, BG = 0, CARD = 0x141419, SELECT = 0x302b1a, FG = 0xf2f2f4,
-       GRAY = 0xb3b4bf, GOLD = 0xf0b90b, RED = 0xf6465d, GREEN = 0x0ecb81 };
+enum { WIDTH = D_BODY_W, BG = D_BG, CARD = D_SURFACE, SELECT = 0x302b1a, FG = D_FG,
+       GRAY = D_MUTED, GOLD = D_AMBER, RED = D_RED, GREEN = D_GREEN };
 static const char *const pages[] = {"时钟", "大盘", "自选", "设置", "证券详情"};
 static const char *const periods[] = {"分时", "日K", "周K", "月K"};
 static const char *const edges[] = {"按键在上", "按键在左", "按键在右", "按键在下"};
@@ -43,8 +47,9 @@ static const char *const weekdays[] = {"日", "一", "二", "三", "四", "五",
 
 typedef enum { M_NONE, M_PAIR, M_MODE, M_EDGE, M_CONFIRM, M_MAP_TOP, M_MAP_LEFT,
     M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_SORT, M_TEST, M_FIRST_SETUP } menu_t;
-typedef enum { A_NONE, A_BACK, A_REFRESH, A_SETUP, A_MARKET, A_PAIR, A_CHART,
-    A_NAV = 10, A_INDEX = 20, A_PERIOD = 30, A_MENU = 40, A_CHOICE = 70, A_STOCK = 100, A_TARGET = 130 } action_t;
+typedef enum { A_NONE, A_BACK, A_REFRESH, A_SETUP, A_MARKET, A_PAIR, A_CHART, A_SHOW_INDEX, A_SHOW_HEAT,
+    A_NAV = 10, A_INDEX = 20, A_PERIOD = 30, A_MENU = 40, A_CHOICE = 70, A_STOCK = 100,
+    A_TARGET = 130, A_SECTOR = 150 } action_t;
 typedef enum { TOUCH_TAP, TOUCH_VERTICAL, TOUCH_HORIZONTAL, TOUCH_PROBE, TOUCH_CANCEL } gesture_t;
 typedef struct {
     lv_obj_t *box, *name, *code, *price, *pct;
@@ -52,7 +57,10 @@ typedef struct {
 } row_t;
 typedef struct {
     lv_obj_t *title, *status, *body, *footer, *nav[4], *hint, *toolbar;
-    lv_obj_t *big, *date, *stage, *quote_date, *breadth;
+    lv_obj_t *big, *date, *weekday, *stage, *quote_date, *breadth;
+    lv_obj_t *market_marker[2], *breadth_count[3], *breadth_bar[3];
+    lv_obj_t *heat_tiles[DASH_SECTOR_MAX], *heat_names[DASH_SECTOR_MAX], *heat_changes[DASH_SECTOR_MAX];
+    lv_obj_t *heat_info, *heat_empty, *heat_retry;
     lv_obj_t *index_px[3], *index_pct[3], *index_time[3];
     lv_obj_t *chg, *src_time, *get_time, *chart_time, *fields[6], *book, *book_px[10], *book_size[10], *tabs[4];
     lv_obj_t *options[M_TEST + 1], *netline, *ap, *address, *code, *qr, *confirm, *test_status, *target[9];
@@ -73,8 +81,10 @@ typedef struct {
     security_t selected;
     key_edge_t edge, pending_edge, preview_from;
     bool awake, touched, block_touch, pending, may_map, auto_home;
-    bool refresh_due, scroll_restore, wake_edge, edge_touched, first_wifi_notice;
-    uint32_t active_tick, release_tick, refresh_tick, preview_tick, message_tick;
+    bool refresh_due, scroll_restore, wake_edge, edge_touched, first_wifi_notice, heat_page, marker_fading;
+    uint32_t active_tick, release_tick, refresh_tick, preview_tick, message_tick, market_page_tick;
+    sector_snapshot_t sectors;
+    char selected_sector[sizeof(((sector_row_t *)0)->code)];
     int scroll[5], menu_scroll, start_scroll, target, tap_action;
     lv_point_t down;
     uint32_t down_tick;
@@ -182,6 +192,20 @@ static void numeric(lv_obj_t *o, const lv_font_t *font)
     lv_obj_set_height(o, font->line_height + 2);
 }
 
+static lv_obj_t *caption(lv_obj_t *parent, int x, int y, int width, const char *s, unsigned color)
+{
+    lv_obj_t *o = label(parent, x, y, width, s, color);
+    lv_obj_set_style_text_font(o, &dash_caption_font, 0);
+    lv_obj_set_height(o, D_FONT_CAPTION_LINE);
+    return o;
+}
+
+static void fill(lv_obj_t *o, unsigned color)
+{
+    lv_color_t next = lv_color_hex(color);
+    if (!lv_color_eq(lv_obj_get_style_bg_color(o, 0), next)) lv_obj_set_style_bg_color(o, next, 0);
+}
+
 static int precision(const security_t *s) { return s->kind == ASSET_ETF || s->kind == ASSET_BOND ? 3 : 2; }
 
 static double change(const quote_t *q)
@@ -245,7 +269,7 @@ static void notify(const char *msg)
 static void subscription(void)
 {
     dash_data_view(u->page, u->page == PAGE_DETAIL ? &u->selected : NULL, u->period,
-                   u->awake && u->menu != M_FIRST_SETUP);
+                   u->awake && u->menu != M_FIRST_SETUP, u->page == PAGE_MARKET && !u->menu && u->heat_page);
 }
 
 static void screen_power(void)
@@ -300,10 +324,26 @@ static void navigate(page_t page)
     u->may_map = false;
     u->menu = M_NONE;
     u->page = page;
+    if (page == PAGE_MARKET) {
+        u->heat_page = false;
+        u->market_page_tick = lv_tick_get();
+        u->scroll[PAGE_MARKET] = 0;
+    }
     if (page != PAGE_DETAIL) u->period = PERIOD_MINUTE;
     subscription();
     render_page();
     screen_power();
+}
+
+static void market_panel(bool heat)
+{
+    if (u->page != PAGE_MARKET || u->menu || u->heat_page == heat) return;
+    u->heat_page = heat;
+    u->market_page_tick = lv_tick_get();
+    u->selected_sector[0] = 0;
+    u->scroll[PAGE_MARKET] = 0;
+    subscription();
+    render_page();
 }
 
 static void open_menu(menu_t m)
@@ -353,41 +393,107 @@ static void mount_chart(const security_t *s, int y)
     ui_chart_mount(u->chart, p, 0, s, u->period);
 }
 
+enum { CLOCK_X = 6, CLOCK_Y = 22, CLOCK_RULE = 0x35353b };
+
 static void clock_page(void)
 {
     widgets_t *w = &u->w;
-    w->big = label(w->body, 12, 9, 400, "", FG);
-    numeric(w->big, BIG);
-    lv_obj_set_style_text_align(w->big, LV_TEXT_ALIGN_CENTER, 0);
-    w->date = label(w->body, 0, 82, WIDTH, "", GRAY);
-    w->stage = label(w->body, 0, 121, WIDTH, "", GOLD);
-    lv_obj_set_style_text_align(w->date, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_align(w->stage, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *summary = box(w->body, 0, 173, WIDTH, 147, CARD, A_MARKET);
+    w->big = label(w->body, CLOCK_X, CLOCK_Y, 265, "", FG);
+    numeric(w->big, &dash_clock_font);
+    box(w->body, 282, 31, 1, 56, CLOCK_RULE, A_NONE);
+    w->date = label(w->body, 298, 28, 126, "", FG);
+    w->weekday = label(w->body, 298, 62, 126, "", GRAY);
+
+    lv_obj_t *summary = box(w->body, 0, 140, WIDTH, 189, CARD, A_MARKET);
+    lv_obj_set_style_radius(summary, 16, 0);
+    label(summary, 15, 11, 106, "三大指数", FG);
+    w->quote_date = label(summary, 122, 11, 287, "", GRAY);
+    lv_obj_set_style_text_align(w->quote_date, LV_TEXT_ALIGN_RIGHT, 0);
+    box(summary, 15, 46, WIDTH - 30, 1, CLOCK_RULE, A_NONE);
     for (int i = 0; i < 3; i++) {
-        int x = 12 + i * 137;
-        label(summary, x, 13, 132, dash_indices[i].name, FG);
-        w->index_pct[i] = label(summary, x, 48, 132, "", GRAY);
-        numeric(w->index_pct[i], NUMBER);
-        w->index_time[i] = label(summary, x, 83, 132, "", GRAY);
+        int x = 14 + i * 139;
+        if (i) box(summary, x - 10, 64, 1, 98, CLOCK_RULE, A_NONE);
+        label(summary, x, 58, 125, dash_indices[i].name, GRAY);
+        w->index_px[i] = label(summary, x, 89, 125, "", FG);
+        numeric(w->index_px[i], NUMBER);
+        w->index_pct[i] = label(summary, x, 124, 125, "", GRAY);
+        w->index_time[i] = label(summary, x, 154, 125, "", GRAY);
     }
-    w->quote_date = label(summary, 12, 114, 400, "", GRAY);
+}
+
+static void market_indicator(void)
+{
+    uint32_t elapsed = lv_tick_elaps(u->market_page_tick);
+    u->marker_fading = elapsed < 1200;
+    for (int i = 0; i < 2; ++i) {
+        bool active = i == (int)u->heat_page;
+        int full = active ? 245 : 151, idle = active ? 132 : 72;
+        int opacity = elapsed < 400 ? full : elapsed >= 1200 ? idle : full - (int)(elapsed - 400) * (full - idle) / 800;
+        lv_obj_t *dot = u->w.market_marker[i];
+        if (lv_obj_get_style_bg_opa(dot, 0) != opacity) lv_obj_set_style_bg_opa(dot, (lv_opa_t)opacity, 0);
+    }
+}
+
+static void heat_page(void)
+{
+    widgets_t *w = &u->w;
+    label(w->body, 4, 4, 140, "成交额前九", D_FG);
+    w->quote_date = caption(w->body, 144, 8, WIDTH - 148, "", D_MUTED);
+    lv_obj_set_style_text_align(w->quote_date, LV_TEXT_ALIGN_RIGHT, 0);
+    for (int i = 0; i < DASH_SECTOR_MAX; ++i) {
+        int x = D_HEAT_LEFT + (i % 3) * (D_HEAT_TILE_W + D_HEAT_GAP);
+        int y = D_HEAT_TOP + (i / 3) * (D_HEAT_TILE_H + D_HEAT_GAP);
+        lv_obj_t *tile = w->heat_tiles[i] = box(w->body, x, y, D_HEAT_TILE_W, D_HEAT_TILE_H, D_SURFACE_ALT, A_SECTOR + i);
+        lv_obj_set_style_radius(tile, 12, 0);
+        lv_obj_set_style_outline_color(tile, lv_color_hex(D_AMBER), 0);
+        lv_obj_set_style_outline_pad(tile, 0, 0);
+        w->heat_names[i] = label(tile, 10, 8, D_HEAT_TILE_W - 20, "", D_FG);
+        lv_label_set_long_mode(w->heat_names[i], LV_LABEL_LONG_MODE_DOTS);
+        w->heat_changes[i] = label(tile, 10, 38, D_HEAT_TILE_W - 20, "", D_FG);
+        numeric(w->heat_changes[i], NUMBER);
+    }
+    w->heat_info = caption(w->body, 4, D_HEAT_INFO_Y, WIDTH - 8, "", D_MUTED);
+    lv_label_set_long_mode(w->heat_info, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    w->heat_empty = label(w->body, 0, 128, WIDTH, "", D_MUTED);
+    lv_obj_set_style_text_align(w->heat_empty, LV_TEXT_ALIGN_CENTER, 0);
+    w->heat_retry = button(w->body, (WIDTH - 148) / 2, 173, 148, 48, "重新获取", A_REFRESH, true);
 }
 
 static void market_page(void)
 {
     widgets_t *w = &u->w;
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *card = box(w->body, 143 * i, 0, 138, 104, CARD, A_INDEX + i);
-        label(card, 8, 3, 126, dash_indices[i].name, FG);
-        w->index_px[i] = label(card, 8, 28, 126, "", FG);
-        numeric(w->index_px[i], NUMBER);
-        w->index_pct[i] = label(card, 8, 55, 126, "", GRAY);
-        w->index_time[i] = label(card, 8, 79, 126, "", GRAY);
+    for (int i = 0; i < 2; ++i) {
+        bool active = i == (int)u->heat_page;
+        int h = active ? D_PAGE_PILL_H : D_PAGE_DOT_SIZE;
+        int y = D_PAGE_DOT_Y + i * D_PAGE_DOT_GAP + (D_PAGE_PILL_H - h) / 2;
+        w->market_marker[i] = box(u->frame, D_PAGE_DOT_X, y, D_PAGE_DOT_SIZE, h,
+                                  active ? (i ? D_AMBER : D_CYAN) : D_MUTED, A_NONE);
     }
-    mount_chart(&dash_indices[0], 110);
-    lv_obj_t *summary = box(w->body, 0, 310, WIDTH, 37, CARD, A_NAV + PAGE_WATCH);
-    w->breadth = label(summary, 10, 5, 408, "", FG);
+    market_indicator();
+    if (u->heat_page) { heat_page(); return; }
+
+    const unsigned accents[] = {D_CYAN, D_VIOLET, D_AMBER};
+    for (int i = 0; i < 3; ++i) {
+        lv_obj_t *card = box(w->body, i * (D_INDEX_W + D_INDEX_GAP), 0, D_INDEX_W, D_INDEX_H, D_SURFACE_ALT, A_INDEX + i);
+        lv_obj_set_style_radius(card, 12, 0);
+        box(card, D_INDEX_W - 31, 12, 22, 3, accents[i], A_NONE);
+        label(card, 8, 3, D_INDEX_W - 16, dash_indices[i].name, D_FG);
+        w->index_px[i] = label(card, 8, 26, D_INDEX_W - 16, "", D_FG);
+        numeric(w->index_px[i], NUMBER);
+        w->index_pct[i] = caption(card, 8, 53, D_INDEX_W - 16, "", D_MUTED);
+        w->index_time[i] = caption(card, 8, 73, D_INDEX_W - 16, "", D_MUTED);
+    }
+    mount_chart(&dash_indices[0], D_CHART_Y);
+    lv_obj_t *summary = box(w->body, 0, D_BREADTH_Y, WIDTH, D_BREADTH_H, D_SURFACE_ALT, A_NAV + PAGE_WATCH);
+    caption(summary, 12, 3, 95, "自选涨跌", D_FG);
+    w->breadth = caption(summary, 114, 3, WIDTH - 126, "", D_MUTED);
+    lv_obj_set_style_text_align(w->breadth, LV_TEXT_ALIGN_RIGHT, 0);
+    box(summary, 178, 33, WIDTH - 190, 5, D_RULE, A_NONE);
+    for (int i = 0; i < 3; ++i) {
+        w->breadth_count[i] = caption(summary, 12 + i * 52, 26, 52, "", D_MUTED);
+        w->breadth_bar[i] = box(summary, 178, 33, 1, 5, D_RULE, A_NONE);
+        lv_obj_set_style_radius(w->breadth_bar[i], 0, 0);
+    }
 }
 
 static void watch_page(void)
@@ -554,11 +660,17 @@ static void detail_update(void)
     print(w->chart_time, "图表更新 %s · 腾讯", fetched);
 }
 
+#define MENU_LABEL(menu, group, name) [menu] = name,
 static const char *const menu_names[] = {
-    "", "手机管理", "摆放模式", "固定方向", "确认方向", "USB-C 边朝下", "按键在左时", "按键在右时",
-    "快照数据源", "刷新间隔", "涨跌颜色", "亮度", "自动熄屏", "低亮时钟", "自选排序", "九点触控"
+    [M_NONE] = "", [M_CONFIRM] = "确认方向", D_SETTINGS(MENU_LABEL)
 };
-static const int refresh_options[] = {5, 10, 30};
+#undef MENU_LABEL
+#define MENU_ROW(menu, group, name) {menu, group},
+static const struct { menu_t menu; int group; } settings_rows[] = {D_SETTINGS(MENU_ROW)};
+#undef MENU_ROW
+#define GROUP_LABEL(id, name, accent) [id] = {name, accent},
+static const struct { const char *title; unsigned color; } settings_groups[] = {D_GROUPS(GROUP_LABEL)};
+#undef GROUP_LABEL
 static const int bright_options[] = {12, 35, 65, 85, 100};
 static const int sleep_options[] = {30, 60, 120, 300, 600, 0};
 
@@ -608,7 +720,8 @@ static void option_text(char *out, size_t cap, menu_t m, int v)
 static int option_count(menu_t m)
 {
     switch (m) {
-    case M_MODE: case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: case M_SOURCE: case M_REFRESH: return 3;
+    case M_MODE: case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: case M_SOURCE: return 3;
+    case M_REFRESH: return DASH_REFRESH_COUNT;
     case M_EDGE: return 4;
     case M_BRIGHT: return 5;
     case M_SLEEP: return 6;
@@ -618,7 +731,7 @@ static int option_count(menu_t m)
 
 static int option_value(menu_t m, int i)
 {
-    if (m == M_REFRESH) return refresh_options[i];
+    if (m == M_REFRESH) return dash_refresh_intervals[i];
     if (m == M_BRIGHT) return bright_options[i];
     if (m == M_SLEEP) return sleep_options[i];
     return i;
@@ -628,25 +741,37 @@ static void settings_page(void)
 {
     widgets_t *w = &u->w;
     int y = 0;
-    for (menu_t m = M_PAIR; m <= M_TEST; ++m) {
-        if (m == M_CONFIRM || !mode_allows_menu(m, u->cfg.mode)) continue;
-        lv_obj_t *p = box(w->body, 0, y, WIDTH, 54, CARD, m == M_PAIR ? A_PAIR : A_MENU + m);
-        label(p, 12, 13, 192, menu_names[m], FG);
-        w->options[m] = label(p, 168, 13, 243, "", GOLD);
-        lv_obj_set_style_text_align(w->options[m], LV_TEXT_ALIGN_RIGHT, 0);
-        if (m != M_PAIR) {
+    for (size_t g = 0; g < sizeof(settings_groups) / sizeof(settings_groups[0]); ++g) {
+        unsigned accent = settings_groups[g].color;
+        box(w->body, 2, y + 9, 3, 13, accent, A_NONE);
+        caption(w->body, 14, y + 5, WIDTH - 28, settings_groups[g].title, accent);
+        y += D_SETTINGS_HEADER_H;
+        lv_obj_t *panel = box(w->body, 0, y, WIDTH, 1, D_SURFACE, A_NONE);
+        lv_obj_set_style_radius(panel, 13, 0);
+        int height = 0;
+        for (size_t i = 0; i < sizeof(settings_rows) / sizeof(settings_rows[0]); ++i) {
+            menu_t m = settings_rows[i].menu;
+            if (settings_rows[i].group != (int)g || !mode_allows_menu(m, u->cfg.mode)) continue;
+            lv_obj_t *row = box(panel, 0, height, WIDTH, D_SETTINGS_ROW_H, BG, m == M_PAIR ? A_PAIR : A_MENU + m);
+            lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+            label(row, 14, 11, 180, menu_names[m], D_FG);
             char val[48];
             option_text(val, sizeof(val), m, setting_value(m, &u->cfg));
-            text(w->options[m], val);
+            w->options[m] = label(row, 194, 11, 192, val, D_MUTED);
+            lv_obj_set_style_text_align(w->options[m], LV_TEXT_ALIGN_RIGHT, 0);
+            label(row, 397, 11, 18, "›", accent);
+            if (height) box(row, 14, 0, WIDTH - 28, 1, D_RULE, A_NONE);
+            height += D_SETTINGS_ROW_H;
         }
-        y += 59;
+        lv_obj_set_height(panel, height);
+        y += height + D_SETTINGS_GROUP_GAP;
     }
     w->netline = label(w->body, 7, y, 412, "", GRAY);
     w->stage = label(w->body, 7, y + 32, 412, "", GRAY);
     print(label(w->body, 7, y + 66, 412, "", FG), "当前%s · 快捷键", edges[u->edge]);
-    label(w->body, 7, y + 97, 412, "IO18 下一页 / 长按回大盘", GRAY);
+    label(w->body, 7, y + 97, 412, "BOOT 返回 / 长按刷新", GRAY);
     label(w->body, 7, y + 127, 412, "PWR 熄屏或唤醒", GRAY);
-    label(w->body, 7, y + 157, 412, "BOOT 返回 / 长按刷新", GRAY);
+    label(w->body, 7, y + 157, 412, "KEY 下一页 / 长按回大盘", GRAY);
 }
 
 static void pairing_page(void)
@@ -755,7 +880,10 @@ static void menu_page(void)
         char s[48];
         int val = option_value(u->menu, i);
         option_text(s, sizeof(s), u->menu, val);
-        button(u->w.body, 0, 59 * i, WIDTH, 54, s, A_CHOICE + i, val == setting_value(u->menu, &u->cfg));
+        bool selected = val == setting_value(u->menu, &u->cfg);
+        lv_obj_t *row = box(u->w.body, 0, 59 * i, WIDTH, 54, selected ? SELECT : D_SURFACE, A_CHOICE + i);
+        label(row, 14, 13, WIDTH - 74, s, selected ? D_AMBER : D_FG);
+        if (selected) label(row, WIDTH - 38, 13, 28, "✓", D_AMBER);
     }
 }
 
@@ -821,41 +949,113 @@ static void select_option(int i)
     notify("已保存");
 }
 
+static void clock_status(lv_obj_t *line, const char *status)
+{
+    board_power_t power;
+    bool valid = dash_board_power(&power);
+    if (valid && power.battery && power.percent >= 0)
+        print(line, "%s · %s %d%%", status, power.charging ? "充电中" : "电量", power.percent);
+    else print(line, "%s · %s", status, valid && power.usb && !power.battery ? "USB 供电" : "电量待获取");
+}
+
+static void heat_update(void)
+{
+    widgets_t *w = &u->w;
+    sector_snapshot_t *snapshot = &u->sectors;
+    sector_state_t state = dash_sector_get(snapshot);
+    bool have = snapshot->count > 0;
+    bool loading = state == SECTOR_WAITING && u->net.online;
+    visible(w->heat_empty, !have);
+    visible(w->heat_retry, !have && !loading);
+    visible(w->heat_info, have);
+    if (have) {
+        char asof[32];
+        stamp(asof, sizeof(asof), snapshot->asof, "%m-%d %H:%M");
+        const char *source = state == SECTOR_READY && u->net.online ? "东财" : "东财快照";
+        print(w->quote_date, "%s %s", source, asof);
+    } else {
+        text(w->quote_date, "东方财富");
+        text(w->heat_empty, loading ? "正在加载板块行情" : "板块行情暂缺");
+    }
+    const sector_row_t *selected = NULL;
+    for (size_t i = 0; i < DASH_SECTOR_MAX; ++i) {
+        lv_obj_t *tile = w->heat_tiles[i];
+        visible(tile, have);
+        if (!have) continue;
+        bool present = i < snapshot->count;
+        const sector_row_t *row = &snapshot->rows[i];
+        bool focus = present && u->selected_sector[0] && !strcmp(row->code, u->selected_sector);
+        if (focus) selected = row;
+        if (lv_obj_get_style_outline_width(tile, 0) != (focus ? 2 : 0))
+            lv_obj_set_style_outline_width(tile, focus ? 2 : 0, 0);
+        fill(tile, D_HEAT_COLOR(row->change_pct, present, !u->cfg.green_up));
+        text(w->heat_names[i], present ? row->name : "—");
+        if (present && isfinite(row->change_pct)) print(w->heat_changes[i], "%+.2f%%", row->change_pct);
+        else text(w->heat_changes[i], "—");
+    }
+    if (selected) {
+        char amount[40];
+        compact_amount(amount, sizeof(amount), selected->turnover, "元");
+        print(w->heat_info, "%s · %s", selected->name, amount);
+    } else {
+        u->selected_sector[0] = 0;
+        text(w->heat_info, "按成交额排列 · 色深表示涨跌幅度");
+    }
+}
+
 static void clock_market_update(time_t now)
 {
     widgets_t *w = &u->w;
     const char *stage = dash_market_stage(now);
     struct tm tm;
     bool clock_ok = cn_tm(now, &tm);
-    if (u->page == PAGE_CLOCK) {
+    bool clock_page_active = u->page == PAGE_CLOCK;
+    if (clock_page_active) {
         if (clock_ok) {
             print(w->big, "%02d:%02d", tm.tm_hour, tm.tm_min);
-            print(w->date, "%04d-%02d-%02d   星期%s", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, weekdays[tm.tm_wday]);
+            print(w->date, "%d月%d日", tm.tm_mon + 1, tm.tm_mday);
+            print(w->weekday, "星期%s", weekdays[tm.tm_wday]);
             if (u->cfg.dim_clock) {
                 int d = (tm.tm_min / 2) % 5;
-                lv_obj_set_pos(w->big, 8 + 2 * d, 9 + d);
+                lv_obj_set_pos(w->big, CLOCK_X + d, CLOCK_Y + d);
             }
-        } else { text(w->big, "--:--"); text(w->date, "北京时间 · 待校时"); }
-        text(w->stage, stage);
+        } else {
+            text(w->big, "--:--");
+            text(w->date, "北京时间");
+            text(w->weekday, "待校时");
+        }
+        text(w->title, stage);
     }
-    time_t newest = 0;
+    time_t source_times[3] = {0}, newest = 0;
+    char date[24];
     for (int i = 0; i < 3; i++) {
         quote_t q;
         bool have = dash_quote_get(dash_indices[i].symbol, &q);
+        price(w->index_px[i], have ? q.price : NAN, 2);
         percent(w->index_pct[i], change(have ? &q : NULL));
-        if (have && q.asof > newest) newest = q.asof;
-        char asof[24];
-        stamp(asof, sizeof(asof), have ? q.asof : 0, "%m-%d %H:%M");
-        text(w->index_time[i], have ? asof : "暂无报价");
-        if (u->page == PAGE_MARKET) {
-            price(w->index_px[i], have ? q.price : NAN, 2);
+        if (have) {
+            source_times[i] = q.asof;
+            if (q.asof > newest) newest = q.asof;
+        }
+        if (!clock_page_active) {
+            stamp(date, sizeof(date), source_times[i], "%m-%d %H:%M");
+            text(w->index_time[i], have ? date : "暂无报价");
             if (i == 0) ui_chart_refresh(u->chart, have ? &q : NULL, u->cfg.green_up);
         }
     }
-    char date[24];
-    stamp(date, sizeof(date), newest, "%Y-%m-%d");
-    if (u->page == PAGE_CLOCK) {
-        print(w->quote_date, "最近行情 %s%s", date, newest && !u->net.online ? " · 离线快照" : "");
+    if (clock_page_active) {
+        if (newest) {
+            struct tm quote_day;
+            bool same_year = clock_ok && cn_tm(newest, &quote_day) && tm.tm_year == quote_day.tm_year;
+            stamp(date, sizeof(date), newest, same_year ? "%m-%d %H:%M" : "%Y-%m-%d %H:%M");
+            print(w->quote_date, "%s %s", u->net.online ? "最近行情" : "离线快照", date);
+        } else text(w->quote_date, "暂无报价");
+        for (int i = 0; i < 3; i++) {
+            if (source_times[i] && source_times[i] / 60 != newest / 60) {
+                stamp(date, sizeof(date), source_times[i], "%m-%d %H:%M");
+                text(w->index_time[i], date);
+            } else text(w->index_time[i], newest && !source_times[i] ? "暂无报价" : "");
+        }
         return;
     }
     /* Count comparable quotes from a single source trading date. The three
@@ -874,11 +1074,27 @@ static void clock_market_update(time_t now)
         else if (q->price < q->previous) ++down;
         else ++flat;
     }
-    print(w->title, "大盘 · %s", stage);
+    int total = up + flat + down;
     if (watch_date) {
         stamp(date, sizeof(date), watch_date, "%m-%d");
-        print(w->breadth, "%s 自选%d只有效报价 · 涨%d 平%d 跌%d", date, up + flat + down, up, flat, down);
-    } else text(w->breadth, "自选 · 0 只有效报价");
+        print(w->breadth, "%s · %d只有效", date, total);
+    } else text(w->breadth, "0 只有效报价");
+    const int counts[] = {up, flat, down};
+    const char *const names[] = {"涨", "平", "跌"};
+    const unsigned colors[] = {change_color(1), D_MUTED, change_color(-1)};
+    int accumulated = 0;
+    for (int i = 0; i < 3; ++i) {
+        print(w->breadth_count[i], "%s%d", names[i], counts[i]);
+        ink(w->breadth_count[i], colors[i]);
+        visible(w->breadth_bar[i], counts[i] > 0);
+        if (counts[i]) {
+            int x = accumulated * (WIDTH - 190) / total;
+            accumulated += counts[i];
+            lv_obj_set_x(w->breadth_bar[i], 178 + x);
+            lv_obj_set_width(w->breadth_bar[i], accumulated * (WIDTH - 190) / total - x);
+            fill(w->breadth_bar[i], colors[i]);
+        }
+    }
 }
 
 static void status_update(time_t now)
@@ -886,8 +1102,20 @@ static void status_update(time_t now)
     widgets_t *w = &u->w;
     if (u->message[0] && lv_tick_elaps(u->message_tick) < 2200) { text(w->status, u->message); return; }
     u->message[0] = 0;
+    if (u->page == PAGE_MARKET && !u->menu && u->heat_page) {
+        text(w->status, u->net.online ? dash_market_stage(now) : "离线");
+        return;
+    }
     const char *status = dash_data_status();
     if (!u->net.online) status = u->net.setup_ap ? "配网热点" : "离线";
+    if (u->page == PAGE_CLOCK && u->menu == M_NONE) {
+        clock_status(w->status, status);
+        return;
+    }
+    if (u->page == PAGE_MARKET && !u->menu) {
+        print(w->status, "%s · %s", dash_market_stage(now), status);
+        return;
+    }
     char hm[16];
     stamp(hm, sizeof(hm), now, "%H:%M");
     print(w->status, "%s  %s", status, hm);
@@ -905,15 +1133,18 @@ static void refresh_visible(void)
         print(u->w.confirm, "%d 秒后自动恢复", secs);
     } else if (u->menu == M_NONE) {
         switch (u->page) {
-        case PAGE_CLOCK: case PAGE_MARKET: clock_market_update(now); break;
+        case PAGE_CLOCK: clock_market_update(now); break;
+        case PAGE_MARKET:
+            if (u->heat_page) heat_update(); else clock_market_update(now);
+            break;
         case PAGE_WATCH: watch_update(); break;
         case PAGE_DETAIL: detail_update(); break;
         case PAGE_SETTINGS: {
             text(u->w.options[M_PAIR], u->net.address[0] ? u->net.address : "配网与管理");
             print(u->w.netline, "网络 · %s", u->net.online ? "已连接" : (u->net.setup_ap ? "设备热点" : "离线"));
-            bool usb, battery, charging;
-            if (dash_board_power(&usb, &battery, &charging))
-                print(u->w.stage, "电源 · %s%s", usb ? "USB" : (battery ? "电池" : "未知"), charging ? " · 充电中" : "");
+            board_power_t power;
+            if (dash_board_power(&power))
+                print(u->w.stage, "电源 · %s%s", power.usb ? "USB" : (power.battery ? "电池" : "未知"), power.charging ? " · 充电中" : "");
             else text(u->w.stage, "电源状态待获取");
             break;
         }
@@ -927,17 +1158,17 @@ static void apply_layout(void)
     widgets_t *w = &u->w;
     bool top = u->edge == EDGE_TOP;
     bool tabs = u->page != PAGE_DETAIL && u->menu == M_NONE;
-    int y = u->page == PAGE_WATCH && !u->menu ? 104 : 52;
-    int foot = top ? 403 : 422;
+    int y = u->page == PAGE_WATCH && !u->menu ? 104 : D_BODY_Y;
+    int foot = top ? D_FOOTER_Y : D_SIDE_FOOTER_Y;
     int bottom = tabs ? foot - 4 : (top ? 435 : 457);
-    lv_obj_set_pos(w->body, 28, y);
+    lv_obj_set_pos(w->body, D_BODY_X, y);
     lv_obj_set_size(w->body, WIDTH, bottom - y);
     lv_obj_set_y(w->footer, foot);
     visible(w->footer, tabs);
     visible(w->hint, top);
     if (top) {
         const char *key = u->menu ? "返回" : u->page == PAGE_DETAIL ? "周期" : "翻页";
-        print(w->hint, "IO18 %s     PWR 息屏     BOOT 返回", key);
+        print(w->hint, "BOOT 返回     PWR 息屏     KEY %s", key);
     }
 }
 
@@ -954,17 +1185,37 @@ static void render_page(void)
     }
     bool back_button = u->menu || u->page == PAGE_DETAIL;
     if (back_button) button(u->frame, 32, 4, 71, 46, "返回", A_BACK, false);
-    w->title = label(u->frame, back_button ? 110 : 43, 14, back_button ? 165 : 195,
-                     u->menu ? menu_names[u->menu] : pages[u->page], FG);
-    lv_obj_t *status_button = box(u->frame, back_button ? 273 : 237, 3, back_button ? 169 : 205, 46, BG, A_REFRESH);
+    bool clock = u->page == PAGE_CLOCK && u->menu == M_NONE;
+    int status_x = back_button ? 273 : 237;
+    if (clock) {
+        box(u->frame, 40, 21, 5, 13, GOLD, A_NONE);
+        w->title = label(u->frame, 54, 13, 132, "", GOLD);
+        status_x = 187;
+    } else if (!u->menu && (u->page == PAGE_MARKET || u->page == PAGE_SETTINGS)) {
+        bool settings = u->page == PAGE_SETTINGS;
+        unsigned accent = settings ? D_VIOLET : u->heat_page ? D_AMBER : D_CYAN;
+        box(u->frame, 40, 21, 4, 13, accent, A_NONE);
+        w->title = label(u->frame, 52, 14, 138, settings ? "设置" : u->heat_page ? "板块热力" : "指数行情", D_FG);
+        status_x = 193;
+    } else {
+        w->title = label(u->frame, back_button ? 110 : 43, 14, back_button ? 165 : 195,
+                         u->menu ? menu_names[u->menu] : pages[u->page], FG);
+    }
+    lv_obj_t *status_button = box(u->frame, status_x, 3, 442 - status_x, 46, BG, A_REFRESH);
     w->status = label(status_button, 0, 10, lv_obj_get_style_width(status_button, 0), "", GRAY);
     lv_obj_set_style_text_align(w->status, LV_TEXT_ALIGN_RIGHT, 0);
-    w->body = box(u->frame, 28, 52, WIDTH, 347, BG, A_NONE);
+    w->body = box(u->frame, D_BODY_X, D_BODY_Y, WIDTH, D_BODY_H, BG, A_NONE);
     lv_obj_set_scroll_dir(w->body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(w->body, LV_SCROLLBAR_MODE_OFF);
-    w->footer = box(u->frame, 28, 403, WIDTH, 46, BG, A_NONE);
-    for (int i = 0; i < 4; i++) w->nav[i] = button(w->footer, i * 107, 0, 102, 46, pages[i], A_NAV + i, i == (int)u->page);
-    w->hint = label(u->frame, 36, 450, 408, "", GRAY);
+    w->footer = box(u->frame, D_BODY_X, D_FOOTER_Y, WIDTH, D_FOOTER_H, BG, A_NONE);
+    for (int i = 0; i < 4; ++i) {
+        bool selected = i == (int)u->page;
+        lv_obj_t *nav = w->nav[i] = box(w->footer, i * 107, 0, 102, D_FOOTER_H, BG, A_NAV + i);
+        lv_obj_t *name = label(nav, 0, 6, 102, pages[i], selected ? D_AMBER : D_MUTED);
+        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+        if (selected) box(nav, 39, D_FOOTER_H - 5, 24, 2, D_AMBER, A_NONE);
+    }
+    w->hint = label(u->frame, 36, D_HINT_Y, 408, "", GRAY);
     lv_obj_set_style_text_align(w->hint, LV_TEXT_ALIGN_CENTER, 0);
     if (u->menu) menu_page();
     else {
@@ -1002,7 +1253,13 @@ static void activate(int a)
         }
         return;
     }
-    if (a >= A_STOCK && a < A_STOCK + (int)u->w.row_count) show_security(&u->w.rows[a - A_STOCK].security);
+    if (a >= A_SECTOR && a < A_SECTOR + DASH_SECTOR_MAX) {
+        size_t index = (size_t)(a - A_SECTOR);
+        if (u->page == PAGE_MARKET && u->heat_page && index < u->sectors.count) {
+            snprintf(u->selected_sector, sizeof(u->selected_sector), "%s", u->sectors.rows[index].code);
+            heat_update();
+        }
+    } else if (a >= A_STOCK && a < A_STOCK + (int)u->w.row_count) show_security(&u->w.rows[a - A_STOCK].security);
     else if (a >= A_CHOICE && a < A_CHOICE + 6) select_option(a - A_CHOICE);
     else if (a >= A_MENU && a <= A_MENU + M_TEST) {
         menu_t m = a - A_MENU;
@@ -1017,6 +1274,8 @@ static void activate(int a)
         case A_REFRESH: case A_CHART: dash_data_refresh(); notify("更新中"); break;
         case A_SETUP: dash_network_setup(); notify("正在启动热点"); break;
         case A_MARKET: navigate(PAGE_MARKET); break;
+        case A_SHOW_INDEX: market_panel(false); break;
+        case A_SHOW_HEAT: market_panel(true); break;
         case A_PAIR: open_menu(M_PAIR); break;
         }
     }
@@ -1035,7 +1294,7 @@ static int hit(lv_point_t p)
 
 static bool over_plot(lv_point_t p)
 {
-    return !u->menu && (u->page == PAGE_DETAIL || u->page == PAGE_MARKET) &&
+    return !u->menu && (u->page == PAGE_DETAIL || (u->page == PAGE_MARKET && !u->heat_page)) &&
            u->target == A_CHART && ui_chart_contains(u->chart, &p);
 }
 
@@ -1052,7 +1311,8 @@ static void track_touch(lv_point_t p)
         }
     }
     if (u->gesture == TOUCH_PROBE) ui_chart_probe(u->chart, p.x);
-    if (u->gesture == TOUCH_VERTICAL) lv_obj_scroll_to_y(u->w.body, u->start_scroll - dy, LV_ANIM_OFF);
+    if (u->gesture == TOUCH_VERTICAL && (u->page != PAGE_MARKET || u->menu))
+        lv_obj_scroll_to_y(u->w.body, u->start_scroll - dy, LV_ANIM_OFF);
 }
 
 /* One transparent capture surface arbitrates horizontal navigation, vertical
@@ -1096,6 +1356,13 @@ static void pointer_event(lv_event_t *e)
             if (u->menu || u->page == PAGE_DETAIL) {
                 if (u->down.x <= 28 && dx > 0) u->tap_action = A_BACK;
             } else u->tap_action = A_NAV + ((u->page + (dx < 0 ? 1 : 3)) % 4);
+        } else if (u->gesture == TOUCH_VERTICAL && u->page == PAGE_MARKET && !u->menu &&
+                   abs(dy) >= 60 && abs(dy) > 3 * abs(dx) / 2) {
+            lv_area_t content;
+            lv_obj_get_coords(u->w.body, &content);
+            if (u->down.x >= content.x1 && u->down.x <= content.x2 &&
+                u->down.y >= content.y1 && u->down.y <= content.y2)
+                u->tap_action = dy < 0 ? A_SHOW_HEAT : A_SHOW_INDEX;
         }
     }
     if (u->gesture == TOUCH_PROBE) ui_chart_release(u->chart);
@@ -1212,6 +1479,7 @@ static void timer_cb(lv_timer_t *timer)
     input_t ev;
     while (take_input(&ev)) board_event(ev);
     if (!u->awake) return;
+    if (u->marker_fading && u->w.market_marker[0]) market_indicator();
     if (u->block_touch) {
         lv_indev_t *touch = board_display_get_touch();
         if ((!touch || lv_indev_get_state(touch) == LV_INDEV_STATE_RELEASED) && lv_tick_elaps(u->active_tick) > 200) u->block_touch = false;
@@ -1266,7 +1534,7 @@ esp_err_t dash_ui_start(void)
     dash_config_get(&u->cfg);
     dash_network_status(&u->net);
     u->awake = u->auto_home = true;
-    u->active_tick = lv_tick_get();
+    u->active_tick = u->market_page_tick = lv_tick_get();
     if (u->net.wifi_configured) u->page = initial_page();
     else { u->menu = M_FIRST_SETUP; u->page = PAGE_SETTINGS; u->first_wifi_notice = true; }
     u->origin = PAGE_MARKET;

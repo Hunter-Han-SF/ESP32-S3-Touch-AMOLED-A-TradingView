@@ -85,15 +85,74 @@ void swipe(int x, int y, int to_x, int to_y) {
 }
 void key(board_action_t action) { dash_ui_input(action, EDGE_TOP); pump(65); }
 void orient(key_edge_t edge) { dash_ui_input(INPUT_EDGE, edge); pump(700); }
-void tap_label(const char *text) {
-    lv_obj_t *label = find_label(screen, text);
-    CHECK(label);
-    lv_area_t a;
-    lv_obj_get_coords(label, &a);
-    int x = (a.x1 + a.x2) / 2, y = (a.y1 + a.y2) / 2;
-    CHECK(x >= 0 && x < 480 && y >= 0 && y < 480);
-    tap(x, y);
+lv_area_t bounds(lv_obj_t *o) {
+    lv_area_t area;
+    CHECK(o);
+    lv_obj_get_coords(o, &area);
+    return area;
 }
+
+lv_obj_t *action_of(lv_obj_t *o) {
+    for (; o; o = lv_obj_get_parent(o)) {
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_user_data(o)) return o;
+    }
+    return NULL;
+}
+
+/* Match the action's title exactly. A setting's value can repeat another title. */
+lv_obj_t *find_action(lv_obj_t *root, const char *title) {
+    if (lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_has_flag(root, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_user_data(root)) {
+        lv_obj_t *label = find_class(root, &lv_label_class);
+        if (label && !strcmp(lv_label_get_text(label), title)) return root;
+    }
+    for (unsigned i = 0; i < lv_obj_get_child_count(root); ++i) {
+        lv_obj_t *match = find_action(lv_obj_get_child(root, i), title);
+        if (match) return match;
+    }
+    return NULL;
+}
+
+lv_obj_t *scroll_body(lv_obj_t *o) {
+    for (; o; o = lv_obj_get_parent(o)) {
+        if (lv_obj_get_scroll_dir(o) == LV_DIR_VER) return o;
+    }
+    return NULL;
+}
+
+/* The firmware scrolls its body via the pointer capture surface. Exercise that
+ * path for clipped controls too, including controls nested in a group panel. */
+lv_area_t reveal(lv_obj_t *o) {
+    lv_area_t a = bounds(o);
+    lv_obj_t *body = scroll_body(o);
+    if (body) {
+        lv_area_t view = bounds(body);
+        int x = (view.x1 + view.x2) / 2;
+        int clipped = LV_MAX(view.y1 - a.y1, a.y2 - view.y2);
+        while (clipped > 0) {
+            bool above = a.y1 < view.y1;
+            int step = LV_MIN(lv_area_get_height(&view) - 32, LV_MAX(20, clipped));
+            int start = above ? view.y1 + 12 : view.y2 - 12;
+            swipe(x, start, x, start + (above ? step : -step));
+            CHECK(lv_obj_is_valid(o));
+            a = bounds(o);
+            int remaining = LV_MAX(view.y1 - a.y1, a.y2 - view.y2);
+            CHECK(remaining < clipped);
+            clipped = remaining;
+        }
+    }
+    CHECK(lv_obj_area_is_visible(o, &a));
+    return a;
+}
+
+static void tap_object(lv_obj_t *o, const char *name) {
+    if (!o) fprintf(stderr, "Missing touch target '%s'\n", name);
+    lv_area_t a = reveal(o);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+
+void tap_label(const char *text) { tap_object(find_label(screen, text), text); }
+void tap_action(const char *title) { tap_object(find_action(screen, title), title); }
 void snapshot(const char *dir, const char *name) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);

@@ -10,6 +10,7 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const token = 'X'.repeat(32), attempt = 'A'.repeat(16), receipt = 'R'.repeat(16), ticket = 'T'.repeat(32);
 const host = 'a-board-001122334455.local', current = '192.168.2.81', previous = '192.168.8.41';
 const stock = {symbol:'sh600519', kind:0, name:'贵州茅台'};
+const marketIndex = {symbol:'sz399001', kind:1, name:'深证成指'};
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const reply = (body, status = 200) => ({ok:status >= 200 && status < 300, status,
   json:async () => body, text:async () => typeof body === 'string' ? body : JSON.stringify(body)});
@@ -46,7 +47,11 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
       const custom = handle && await handle(r); if (custom) return custom;
       if (url === '/api/pair') return reply({token});
       if (url === '/api/link') return reply({...link});
-      if (url === '/api/config') return reply(body ? {} : cfg);
+      if (url === '/api/config') {
+        if (!body) return reply({...cfg});
+        Object.assign(cfg, body.set);
+        return reply({});
+      }
       if (url === '/api/scan') return reply({});
       if (url === '/api/wifi') return reply({result:'testing', lan_host:host, attempt, receipt, ticket}, 202);
       if (url === '/api/handoff-status') return reply({on_ap:true, result:'testing', attempt, sta:''});
@@ -93,6 +98,52 @@ test('only visible orientation parameters reach config patches', async () => {
   await p.event('configForm','submit'); assert.deepEqual(p.requests.at(-1).body,{base:{mode:1,left:1},set:{mode:2,left:0}});
 });
 
+test('all five refresh intervals can be saved and read back', async () => {
+  const p = page({ap:false}); await p.pair();
+  const refresh = p.get('cfg-refresh');
+  const intervals = [1, 3, 5, 10, 30];
+  assert.deepEqual(refresh.children.map(opt => [Number(opt.value), opt.text]),
+    intervals.map(seconds => [seconds, `${seconds} 秒`]));
+  for (const [from, to] of [[10, 1], [1, 5], [5, 3], [3, 30], [30, 10]]) {
+    assert.equal(Number(refresh.value), from);
+    refresh.value = String(to);
+    await p.event('configForm', 'submit');
+    assert.deepEqual(p.requests.at(-1).body, {base:{refresh:from}, set:{refresh:to}});
+    refresh.value = String(from);
+    await p.event('reloadSettings', 'click');
+    assert.equal(Number(refresh.value), to);
+  }
+});
+
+function fillSecurity(p, {symbol, kind, name}) {
+  p.get('market').value = symbol.slice(0, 2);
+  p.get('code').value = symbol.slice(2);
+  p.get('kind').selectedIndex = kind;
+  p.get('alias').value = name;
+}
+
+test('quote lookup preserves the list and one sync writes drafts in page order', async () => {
+  const p = page({ap:false, handle:r => r.url === '/api/preview' ? reply({name:marketIndex.name, price:12345.67, asof:1700000000}) : null});
+  await p.pair();
+  const start = p.requests.length;
+  const configBodies = () => p.requests.slice(start).filter(r => r.url === '/api/config').map(r => r.body);
+
+  fillSecurity(p, stock);
+  await p.event('securityForm','submit',p.get('draftSecurity'));
+  fillSecurity(p, marketIndex);
+  await p.event('lookup','click');
+  assert.match(p.get('preview').textContent, /12345\.67/);
+  assert.deepEqual(p.requests.at(-1).body, {symbol:marketIndex.symbol});
+  assert.deepEqual(p.get('list').children.map(card => card.children[0].textContent), [stock.name]);
+
+  await p.event('securityForm','submit',p.get('draftSecurity'));
+  const buttons = p.get('list').children[1].lastElementChild.children;
+  buttons.find(b => b.textContent === '上移').onclick();
+  assert.deepEqual(configBodies(), []);
+  await p.event('saveWatch','click');
+  assert.deepEqual(configBodies(), [{base:{watch:[]}, set:{watch:[marketIndex,stock]}}]);
+});
+
 test('explicit search discards older responses, fills, synchronizes and guards duplicates', async () => {
   let finishOld;
   const p = page({ap:false, handle: r => {
@@ -102,10 +153,12 @@ test('explicit search discards older responses, fills, synchronizes and guards d
     return reply({source:r.body.q === '600519' ? 'local' : 'online',items:r.body.q === '无结果' ? [] : [stock]});
   }}); await p.pair();
   function search(q) { p.get('query').value = q; p.event('query','input'); return p.event('searchForm','submit'); }
+  fillSecurity(p, marketIndex);
+  await p.event('securityForm','submit',p.get('draftSecurity'));
   const old = search('迟到'); await search('600519'); finishOld(reply({source:'online',items:[]})); await old;
   assert.match(p.get('searchMsg').textContent,/本地/); p.get('candidates').children[0].onclick();
   assert.deepEqual(['market','code','alias'].map(id => p.get(id).value),['sh','600519','贵州茅台']); assert.equal(p.get('kind').selectedIndex,0);
-  await p.event('securityForm','submit',p.get('applySecurity')); assert.deepEqual(p.requests.at(-1).body.set.watch,[stock]);
+  await p.event('securityForm','submit',p.get('applySecurity')); assert.deepEqual(p.requests.at(-1).body.set.watch,[marketIndex,stock]);
   await search('贵州'); p.get('candidates').children[0].onclick(); await p.event('securityForm','submit',p.get('applySecurity'));
   assert.match(p.get('watchMsg').textContent,/已在名单/); assert.equal(p.requests.filter(r => r.url === '/api/config' && r.body).length,1);
   await search('无结果'); assert.match(p.get('searchMsg').textContent,/没有匹配/);

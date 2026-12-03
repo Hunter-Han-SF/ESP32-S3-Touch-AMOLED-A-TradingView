@@ -24,6 +24,7 @@ SYMBOLS = (
     "\u00a0¥°±·×÷‰℃–—‘’“”•…‹›←↑→↓↔↕−≤≥⌘─═△▲▽▼◀▶◆◇○◎●□■★☆✓"
     "　、。〈〉《》「」『』【】〔〕〜￥〇"
 )
+MARKET_SYMBOLS = "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ↖↗↘↙"
 
 
 def gb2312_rows(first, last):
@@ -94,6 +95,7 @@ def main():
     if hashlib.sha256(args.otf.read_bytes()).hexdigest() != SOURCE_SHA256:
         parser.error("Expected LVGL v9.4.0 scripts/built_in_font/SourceHanSansSC-Normal.otf (version 2.004)")
     face = ImageFont.truetype(str(args.otf), 20, layout_engine=ImageFont.Layout.BASIC)
+    clock_face = ImageFont.truetype(str(args.otf), 96, layout_engine=ImageFont.Layout.BASIC)
     missing = face.getmask("\U0010ffff", "L")
     missing_mask = missing.size, bytes(missing)
     level1 = gb2312_rows(0xb0, 0xd7)
@@ -101,8 +103,10 @@ def main():
     common = level1 | set(map(chr, range(32, 127))) | set(map(chr, range(0xff01, 0xff5f))) | set(SYMBOLS)
     output = MAIN / "dash_font.c"
     firmware = sorted(p for p in MAIN.rglob("*") if p.suffix in (".c", ".h") and p != output)
+    ui_chars = set()
     for path in firmware + args.extra_text:
-        common.update(c for c in path.read_text(encoding="utf-8-sig") if ord(c) > 127)
+        ui_chars.update(c for c in path.read_text(encoding="utf-8-sig") if ord(c) > 127)
+    common.update(ui_chars.difference(MARKET_SYMBOLS))
     common -= level2
 
     license_text = Path(__file__).with_name("OFL.txt").read_text(encoding="utf-8")
@@ -128,8 +132,10 @@ def main():
             a2, d2 = write_table(out, "level2", level2, face, missing_mask)
             baseline = max(d1, d2)
             height = max(a1, a2) + baseline
+            write_table(out, "market_symbols", MARKET_SYMBOLS, face, missing_mask)
             for name, data, attrs in [
-                ("static const lv_font_t level2_font", "level2", ""),
+                ("static const lv_font_t market_symbols_font", "market_symbols", ""),
+                ("static const lv_font_t level2_font", "level2", "    .fallback = &market_symbols_font,\n"),
                 ("const lv_font_t dash_font", "common", "    .fallback = &level2_font,\n    .user_data = (void *)dash_font_license,\n"),
             ]:
                 out.write(f"{name} = {{\n"
@@ -140,6 +146,29 @@ def main():
                           f"    .dsc = &{data}_data,\n{attrs}}};\n")
                 if data == "level2":
                     out.write("\n")
+            out.write("\n/* Tabular clock digits at their native display size, from the same OFL font. */\n")
+            missing = clock_face.getmask("\U0010ffff", "L")
+            ascent, descent = write_table(out, "clock_digits", "0123456789:-", clock_face,
+                                          (missing.size, bytes(missing)))
+            out.write("const lv_font_t dash_clock_font = {\n"
+                      "    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,\n"
+                      "    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n"
+                      f"    .line_height = {ascent + descent}, .base_line = {descent},\n"
+                      "    .dsc = &clock_digits_data,\n};\n")
+            dimensions = json.loads((MAIN / "ui_design.json").read_text(encoding="utf-8"))["dim"]
+            caption = ImageFont.truetype(str(args.otf), dimensions["fontCaption"], layout_engine=ImageFont.Layout.BASIC)
+            missing = caption.getmask("\U0010ffff", "L")
+            chars = set(map(chr, range(32, 127))) | ui_chars | set("·—")
+            out.write("\n/* Compact captions for fixed interface text and numeric data. */\n")
+            ascent, descent = write_table(out, "caption", chars, caption, (missing.size, bytes(missing)))
+            line_height = dimensions["fontCaptionLine"]
+            if ascent + descent > line_height:
+                raise ValueError("Caption glyphs exceed the specified line height")
+            out.write("const lv_font_t dash_caption_font = {\n"
+                      "    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,\n"
+                      "    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n"
+                      f"    .line_height = {line_height}, .base_line = {descent},\n"
+                      "    .dsc = &caption_data, .fallback = &dash_font,\n};\n")
         if not output.exists() or not filecmp.cmp(temp, output, shallow=False):
             temp.replace(output)
     finally:

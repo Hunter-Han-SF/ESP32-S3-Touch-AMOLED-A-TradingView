@@ -1,12 +1,13 @@
 #pragma once
 
 #include "dashboard.h"
+#include "ui_design.h"
 #include "lvgl.h"
 
 /* One retained plot for the visible page. The chart snapshots and RGB565 pixels
  * live in PSRAM. Only the LVGL task calls these functions. */
 typedef struct ui_chart ui_chart_t;
-#define UI_CHART_HEIGHT 194
+#define UI_CHART_HEIGHT D_CHART_H
 ui_chart_t *ui_chart_create(void);
 void ui_chart_destroy(ui_chart_t *chart);
 void ui_chart_mount(ui_chart_t *chart, lv_obj_t *parent, int y,

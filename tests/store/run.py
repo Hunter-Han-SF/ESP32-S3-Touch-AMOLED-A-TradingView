@@ -13,6 +13,8 @@ MAIN = HERE.parents[1] / "main"
 # Each step runs in a new process. Only committed mock NVS files survive.
 CASES = {
     "settings CAS and reboot": ("cas", "verify-cas"),
+    "refresh intervals survive reboot": (
+        "refresh 30 1", "refresh 1 10", "refresh 10 3", "refresh 3 5", "refresh 5 30"),
     "duplicate symbol and invalid setting": ("invalid-config", "verify-config"),
     "settings rollback on set failure": ("set-fails", "verify-rollback"),
     "settings rollback on commit failure": ("commit-fails", "verify-rollback"),
@@ -47,7 +49,7 @@ def main():
             disk = root / str(index)
             disk.mkdir()
             for step in ("seed", *steps):
-                result = subprocess.run([binary, step], cwd=disk, capture_output=True)
+                result = subprocess.run([binary, *step.split()], cwd=disk, capture_output=True)
                 if result.returncode:
                     print(f"FAIL  {case} [{step}, exit {result.returncode}]", flush=True)
                     sys.stdout.buffer.write(result.stdout + result.stderr)

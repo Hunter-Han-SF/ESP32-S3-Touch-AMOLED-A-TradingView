@@ -14,12 +14,16 @@
 enum {
     PMIC_ADDR = 0x34, PMIC_STATUS = 0x00, PMIC_ID = 0x03, PMIC_ID_VALUE = 0x4a,
     PMIC_IRQ_ENABLE2 = 0x41, PMIC_IRQ_STATUS2 = 0x49, PMIC_KEY_SHORT = 1 << 3,
+    PMIC_BAT_PERCENT = 0xa4,
     IMU_ADDR = 0x6b, IMU_ID = 0x00, IMU_ID_VALUE = 5, IMU_CTRL1 = 2, IMU_CTRL2 = 3,
     IMU_CTRL7 = 8, IMU_STATUS0 = 0x2e, IMU_AX_L = 0x35, RTC_ADDR = 0x51,
 };
-enum { POWER_VALID = 1, POWER_USB = 2, POWER_BATTERY = 4, POWER_CHARGING = 8 };
+enum {
+    POWER_VALID = 1, POWER_USB = 2, POWER_BATTERY = 4, POWER_CHARGING = 8,
+    POWER_PERCENT_SHIFT = 4, /* Upper bits hold percent + 1. Zero means unavailable. */
+};
 static i2c_master_dev_handle_t pmic, imu, rtc;
-static atomic_uint power_flags;
+static atomic_uint power_snapshot;
 static TaskHandle_t poll_task;
 static esp_timer_handle_t key_timer;
 static bool gpio_keys, pmic_key;
@@ -58,23 +62,34 @@ static void poll_pwr_key(void)
 static void poll_power(void)
 {
     uint8_t status[2];
-    unsigned flags = 0;
+    unsigned snapshot = 0;
     if (board_read(pmic, PMIC_STATUS, status, sizeof(status)) == ESP_OK) {
-        flags = POWER_VALID;
-        if ((status[0] & (1 << 5)) && !(status[1] & (1 << 3))) flags |= POWER_USB;
-        if (status[0] & (1 << 3)) flags |= POWER_BATTERY;
-        if ((flags & POWER_BATTERY) && (status[1] >> 5) == 1) flags |= POWER_CHARGING;
+        snapshot = POWER_VALID;
+        if ((status[0] & (1 << 5)) && !(status[1] & (1 << 3))) snapshot |= POWER_USB;
+        if (status[0] & (1 << 3)) {
+            snapshot |= POWER_BATTERY;
+            if ((status[1] >> 5) == 1) snapshot |= POWER_CHARGING;
+            uint8_t percent;
+            if (board_read(pmic, PMIC_BAT_PERCENT, &percent, 1) == ESP_OK && percent <= 100) {
+                snapshot |= ((unsigned)percent + 1u) << POWER_PERCENT_SHIFT;
+            }
+        }
     }
-    atomic_store(&power_flags, flags);
+    atomic_store(&power_snapshot, snapshot);
 }
 
-bool dash_board_power(bool *usb, bool *battery, bool *charging)
+bool dash_board_power(board_power_t *out)
 {
-    unsigned f = atomic_load(&power_flags);
-    if (usb) *usb = (f & POWER_USB) != 0;
-    if (battery) *battery = (f & POWER_BATTERY) != 0;
-    if (charging) *charging = (f & POWER_CHARGING) != 0;
-    return (f & POWER_VALID) != 0;
+    const unsigned snapshot = atomic_load(&power_snapshot);
+    if (out) {
+        *out = (board_power_t){
+            .usb = (snapshot & POWER_USB) != 0,
+            .battery = (snapshot & POWER_BATTERY) != 0,
+            .charging = (snapshot & POWER_CHARGING) != 0,
+            .percent = (int)(snapshot >> POWER_PERCENT_SHIFT) - 1,
+        };
+    }
+    return (snapshot & POWER_VALID) != 0;
 }
 
 static bool enable_accelerometer(void)

@@ -10,6 +10,7 @@
 #define DASH_QUOTES_MAX (DASH_WATCH_MAX + 3)
 #define DASH_POINTS_MAX 300
 #define DASH_NAME_LEN 64
+#define DASH_SECTOR_MAX 9
 
 typedef enum { ASSET_STOCK, ASSET_INDEX, ASSET_ETF, ASSET_BOND } asset_kind_t;
 typedef enum { EDGE_TOP, EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM } key_edge_t;
@@ -39,6 +40,17 @@ typedef struct {
     double price, previous, open, high, low, amount, volume;
     double bid[5], ask[5], bid_size[5], ask_size[5]; /* quantities in source-normalized units where supported */
 } quote_t;
+typedef struct {
+    char code[12], name[DASH_NAME_LEN];
+    double change_pct, turnover; /* signed percentage points and CNY */
+    time_t asof;
+} sector_row_t;
+typedef struct {
+    sector_row_t rows[DASH_SECTOR_MAX];
+    size_t count;
+    time_t asof, fetched;
+} sector_snapshot_t;
+typedef enum { SECTOR_WAITING, SECTOR_READY, SECTOR_CACHED, SECTOR_UNAVAILABLE } sector_state_t;
 typedef struct {
     char stamp[12];  /* HHMM or YYYY-MM-DD */
     double open, close, high, low, volume, amount; /* cumulative intraday amount in CNY when known */
@@ -70,8 +82,10 @@ void dash_quote_put(const quote_t *quote);
 void dash_quotes_checkpoint(void);
 /* Scheduling and translated market stage (all timestamps in China local time). */
 void dash_data_start(void);
-void dash_data_view(page_t page, const security_t *selected, chart_period_t period, bool awake);
+void dash_data_view(page_t page, const security_t *selected, chart_period_t period, bool awake, bool sectors);
 void dash_data_refresh(void);
+/* Always copies the display snapshot, zero-initialized when no rows are available. */
+sector_state_t dash_sector_get(sector_snapshot_t *out);
 bool dash_chart_get(const char *symbol, chart_period_t period, chart_t *out);
 const char *dash_market_stage(time_t now);
 const char *dash_data_status(void);

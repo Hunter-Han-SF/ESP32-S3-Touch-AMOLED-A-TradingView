@@ -106,11 +106,104 @@ static void test_charts(void)
     assert(!parse(bars, &etf, PERIOD_MONTH));
 }
 
+#define SECTOR_ROW(code, name, pct, amount, stamp) \
+    "{\"f12\":\"" code "\",\"f14\":\"" name "\",\"f3\":" pct ",\"f6\":" amount ",\"f124\":" stamp "}"
+#define SECTOR_TABLE(rows) "{\"rc\":0,\"data\":{\"total\":496,\"diff\":[" rows "]}}"
+
+static void test_sectors(void)
+{
+    /* Public clist/get response, fltt=2, np=1, fid=f6, 2026-12-03. */
+    const char live[] = "{\"rc\":0,\"rt\":6,\"svr\":183120454,\"lt\":1,\"full\":1,\"dlmkts\":\"\",\"dsc\":\"0\","
+        "\"data\":{\"total\":496,\"diff\":["
+        SECTOR_ROW("BK1201", "电子", "0.9", "269534528324.0", "1796270913") ","
+        SECTOR_ROW("BK1036", "半导体", "0.37", "130368458801.0", "1796270913") ","
+        SECTOR_ROW("BK1207", "计算机", "2.0", "118493003959.0", "1796270913") ","
+        SECTOR_ROW("BK1205", "机械设备", "1.19", "86314704349.0", "1796270913") ","
+        SECTOR_ROW("BK1215", "通信", "1.04", "83707105948.0", "1796270913") ","
+        SECTOR_ROW("BK0448", "通信设备", "0.88", "74344685949.0", "1796270913") ","
+        SECTOR_ROW("BK1206", "基础化工", "2.82", "66465301132.0", "1796270913") ","
+        SECTOR_ROW("BK0459", "元件", "0.38", "61629933798.0", "1796270913") ","
+        SECTOR_ROW("BK1444", "IT服务Ⅲ", "1.94", "56968814376.0", "1796270913") "]}}";
+    sector_snapshot_t s;
+    assert(market_sector_parse(live, sizeof(live) - 1, 1796270915, &s));
+    assert(s.count == DASH_SECTOR_MAX && s.asof == 1796270913 && s.fetched == 1796270915);
+    assert(!strcmp(s.rows[0].name, "电子") && s.rows[0].change_pct == 0.9 && s.rows[0].turnover == 269534528324.0);
+    assert(!strcmp(s.rows[8].code, "BK1444") && !strcmp(s.rows[8].name, "IT服务Ⅲ"));
+    for (size_t i = 1; i < s.count; ++i) assert(s.rows[i-1].turnover > s.rows[i].turnover);
+
+    const char mixed[] = SECTOR_TABLE(
+        SECTOR_ROW("BK1000", "旧", "12", "1000", "1796201990") ","
+        SECTOR_ROW("BK1001", "平", "0", "0", "1796201998") ","
+        SECTOR_ROW("BK1000", "下跌", "-2.15", "415.5", "1796201999") ","
+        SECTOR_ROW("BK1000", "晚到", "5", "10000", "1796201000") ","
+        SECTOR_ROW("BK1002", "缺幅", "\"-\"", "500", "1796201999") ","
+        SECTOR_ROW("BK1003", "负额", "2", "-2", "1796201999") ","
+        SECTOR_ROW("BK1004", "未来", "2", "300", "1796202121") ","
+        SECTOR_ROW("BK1005", "旧钟", "2", "300", "1234") ","
+        SECTOR_ROW("BK1006", "毫秒", "2", "300", "1796201999000") ","
+        SECTOR_ROW("BK1007", "小数秒", "2", "300", "1796201999.5") ","
+        SECTOR_ROW("BK1008", "非有限", "1e999", "300", "1796201999") ","
+        SECTOR_ROW("BK1009", "非有限", "2", "1e999", "1796201999") ","
+        SECTOR_ROW("BK1010", "", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK1011", "\xe0\x80\x80", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK1012", "\x80", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK1013", "   ", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK1014", "0123456789012345678901234567890123456789012345678901234567890123", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK10x0", "错码", "2", "300", "1796201999") ","
+        SECTOR_ROW("BK10000", "错码", "2", "300", "1796201999") ","
+        "{\"f12\":\"BK0999\",\"f14\":\"缺字段\",\"f6\":300,\"f124\":1796201999},null");
+    assert(market_sector_parse(mixed, sizeof(mixed) - 1, fetched, &s));
+    assert(s.count == 2 && s.asof == fetched - 1 && s.rows[0].asof == fetched - 1);
+    assert(!strcmp(s.rows[0].name, "下跌") && s.rows[0].change_pct == -2.15 && s.rows[0].turnover == 415.5);
+    assert(!strcmp(s.rows[1].code, "BK1001") && s.rows[1].change_pct == 0 && s.rows[1].turnover == 0);
+
+    const char overnight[] = SECTOR_TABLE(
+        SECTOR_ROW("BK1000", "昨收", "1", "5000", "1796140799") ","
+        SECTOR_ROW("BK1001", "上一日同码", "2", "8000", "1796140798") ","
+        SECTOR_ROW("BK1002", "零时", "0", "15", "1796140800") ","
+        SECTOR_ROW("BK1001", "当日", "-1", "30", "1796140812"));
+    assert(market_sector_parse(overnight, sizeof(overnight) - 1, fetched, &s));
+    assert(s.count == 2 && s.asof == midnight + 12 && !strcmp(s.rows[0].name, "当日"));
+    assert(s.rows[0].turnover == 30 && !strcmp(s.rows[1].name, "零时") && s.rows[1].asof == midnight);
+    assert(!s.rows[2].code[0]);
+
+    char many[MARKET_SECTOR_BODY_LIMIT];
+    size_t used = (size_t)sprintf(many, "{\"rc\":0,\"data\":{\"total\":496,\"diff\":[");
+    for (int i = 0; i <= MARKET_SECTOR_ROW_LIMIT; ++i) {
+        used += (size_t)sprintf(many + used, "%s{\"f12\":\"BK%04d\",\"f14\":\"A\",\"f3\":-1,\"f6\":%d,\"f124\":1796201999}",
+                                i ? "," : "", i, i);
+        memcpy(many + used, "]}}", 3); /* Parser has exactly this span, including no terminator. */
+        if (i == MARKET_SECTOR_ROW_LIMIT - 1) {
+            assert(market_sector_parse(many, used + 3, fetched, &s) && s.count == 9);
+            for (size_t j = 0; j < s.count; ++j) assert(s.rows[j].turnover == (double)i - j);
+        }
+    }
+    assert(!market_sector_parse(many, used + 3, fetched, &s));
+    const char *bad[] = {"", "{", "null", "[]", "{\"rc\":0,\"data\":null}", SECTOR_TABLE(""), SECTOR_TABLE("{}"),
+        "{\"rc\":-1,\"data\":{\"total\":1,\"diff\":[" SECTOR_ROW("BK1000","行","0","1","1796201999") "]}}",
+        "{\"rc\":0,\"data\":{\"total\":0,\"diff\":[" SECTOR_ROW("BK1000","行","0","1","1796201999") "]}}",
+        SECTOR_TABLE(SECTOR_ROW("BK1000","行","0","1","1796201999")) " x",
+        SECTOR_TABLE(SECTOR_ROW("BK1000","A\\u0000B","0","1","1796201999")),
+        SECTOR_TABLE(SECTOR_ROW("BK1000","A\\u12xx","0","1","1796201999")),
+        SECTOR_TABLE(SECTOR_ROW("BK1000","行","01","1","1796201999")),
+        SECTOR_TABLE(SECTOR_ROW("BK1000","行","0","1.","1796201999"))};
+    for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
+        memset(&s, 0xa5, sizeof(s));
+        assert(!market_sector_parse(bad[i], strlen(bad[i]), fetched, &s));
+        assert(!s.count && !s.asof && !s.fetched && !s.rows[0].code[0]);
+    }
+    assert(!market_sector_parse(live, sizeof(live), 1796270915, &s)); /* embedded NUL */
+    assert(!market_sector_parse(live, sizeof(live) - 2, 1796270915, &s));
+    assert(!market_sector_parse(live, MARKET_SECTOR_BODY_LIMIT + 1, 1796270915, &s));
+    assert(!market_sector_parse(live, sizeof(live) - 1, 0, &s));
+}
+
 int main(void)
 {
     test_sessions();
     test_quotes();
     test_charts();
-    puts("Market provider, chart and China-session fixtures passed");
+    test_sectors();
+    puts("Market provider, chart, sector and China-session fixtures passed");
     return 0;
 }

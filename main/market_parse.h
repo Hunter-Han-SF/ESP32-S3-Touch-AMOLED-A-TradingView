@@ -3,6 +3,8 @@
 #include "dashboard.h"
 
 #define MARKET_BODY_LIMIT (48 * 1024)
+#define MARKET_SECTOR_BODY_LIMIT (8 * 1024)
+#define MARKET_SECTOR_ROW_LIMIT 32 /* input safety limit; at most DASH_SECTOR_MAX are published */
 
 typedef enum {
     MARKET_NO_TIME, MARKET_UNKNOWN_YEAR, MARKET_HOLIDAY, MARKET_PREOPEN,
@@ -19,3 +21,5 @@ bool market_quote_parse(char *line, bool sina, const security_t *security, time_
 /* NUL-terminated body, length excludes NUL. On failure discard the output. */
 bool market_chart_parse(const char *body, size_t length, const security_t *security,
                         chart_period_t period, time_t fetched, chart_t *out);
+/* Exact byte span. Invalid envelopes, oversized input and zero usable rows yield an empty output. */
+bool market_sector_parse(const char *body, size_t length, time_t fetched, sector_snapshot_t *out);

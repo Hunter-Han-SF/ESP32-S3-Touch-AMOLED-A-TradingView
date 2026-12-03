@@ -1,6 +1,7 @@
 #include "network.h"
 #include "calendar.h"
 #include "lookup.h"
+#include "refresh.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -245,7 +246,7 @@ static bool replace_watch(dash_config_t *cfg, const cJSON *arr)
 #define SETTINGS(X) \
     X("edge", edge, EDGE_TOP, EDGE_BOTTOM) X("mode", mode, MODE_FIXED, MODE_EDGE_PAGES) \
     X("top", edge_page[EDGE_TOP], PAGE_CLOCK, PAGE_WATCH) X("left", edge_page[EDGE_LEFT], PAGE_CLOCK, PAGE_WATCH) \
-    X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_WATCH) X("refresh", refresh_sec, 5, 30) \
+    X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_WATCH) X("refresh", refresh_sec, 0, UINT16_MAX) \
     X("sleep", sleep_sec, 0, 3600) X("brightness", brightness, 1, 100) X("green", green_up, 0, 1) \
     X("sort", sort_by_change, 0, 1) X("dim", dim_clock, 0, 1) X("source", source_mode, SOURCE_AUTO, SOURCE_SINA)
 
@@ -261,6 +262,11 @@ static cJSON *config_json(const dash_config_t *cfg)
     return obj;
 }
 
+static bool setting_value(const char *key, const cJSON *value, int low, int high)
+{
+    return integer(value, low, high) && (strcmp(key, "refresh") || dash_refresh_valid(value->valueint));
+}
+
 static esp_err_t edit_field(dash_config_t *cfg, const char *key, const cJSON *old, const cJSON *next)
 {
     if (!strcmp(key, "watch")) {
@@ -273,7 +279,7 @@ static esp_err_t edit_field(dash_config_t *cfg, const char *key, const cJSON *ol
     }
 #define PATCH(name, field, low, high) \
     if (!strcmp(key, name)) { \
-        if (!integer(next, low, high) || !integer(old, low, high)) return ESP_ERR_INVALID_ARG; \
+        if (!setting_value(name, old, low, high) || !setting_value(name, next, low, high)) return ESP_ERR_INVALID_ARG; \
         if (old->valueint != cfg->field) return ESP_ERR_INVALID_STATE; \
         cfg->field = next->valueint; return ESP_OK; \
     }
@@ -301,9 +307,6 @@ static esp_err_t save_config(httpd_req_t *req, cJSON *body)
             if (result != ESP_OK) break;
         }
         if (result != ESP_OK) break;
-        if (next->refresh_sec != 5 && next->refresh_sec != 10 && next->refresh_sec != 30) {
-            result = ESP_ERR_INVALID_ARG; break;
-        }
         if (!memcmp(next, &snapshot, sizeof(snapshot))) break;
         result = dash_config_replace(&snapshot, next);
         if (result != ESP_ERR_INVALID_STATE) break;
