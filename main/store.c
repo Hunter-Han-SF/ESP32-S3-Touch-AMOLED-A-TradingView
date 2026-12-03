@@ -83,12 +83,16 @@ static bool valid_config(const dash_config_t *c)
     return true;
 }
 
+static bool index_symbol(const char *symbol)
+{
+    return strncmp(symbol, "sh000", 5) == 0 || strncmp(symbol, "sz399", 5) == 0;
+}
+
 static bool valid_position_kind(const security_t *s)
 {
     /* Manual entries can use newly issued codes, but these ranges identify indices
      * even when their user-supplied label claims a tradable asset kind. */
-    return (s->kind == ASSET_STOCK || s->kind == ASSET_ETF || s->kind == ASSET_BOND) &&
-           strncmp(s->symbol, "sh000", 5) != 0 && strncmp(s->symbol, "sz399", 5) != 0;
+    return (s->kind == ASSET_STOCK || s->kind == ASSET_ETF || s->kind == ASSET_BOND) && !index_symbol(s->symbol);
 }
 
 static bool valid_portfolio(const dash_portfolio_t *p)
@@ -356,6 +360,16 @@ static bool decode_portfolio(size_t len)
         /* The two preference bytes were padding in the 2112-byte writer. */
         memcpy((uint8_t *)pf + offsetof(dash_portfolio_t, count), raw + 2088,
                len == OLD_POS_MODES ? PF_TAIL : PF_TAIL - 2);
+        /* Older manual-entry validation could store index codes as positions. */
+        size_t kept = 0;
+        for (size_t i = 0; i < pf->count; ++i) {
+            const char *symbol = pf->items[i].security.symbol;
+            if (valid_symbol(symbol) && index_symbol(symbol)) continue;
+            if (kept != i) pf->items[kept] = pf->items[i];
+            ++kept;
+        }
+        memset(pf->items + kept, 0, (pf->count - kept) * sizeof(pf->items[0]));
+        pf->count = (uint8_t)kept;
     } else return false;
     return valid_portfolio(pf);
 }

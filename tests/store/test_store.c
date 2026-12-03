@@ -700,20 +700,26 @@ static void verify_legacy(bool expanded)
     expect_absent(&etf);
 }
 
-static void deployed20(bool padded)
+static void deployed20(bool padded, bool misclassified_indices)
 {
     dash_config_t cfg = read_config();
     dash_portfolio_t pf = read_portfolio();
     expect_revisions(375, 492);
-    CHECK(cfg.count == 20 && pf.count == 20 && pf.cash_cent == 98765432123LL);
+    CHECK(cfg.count == 20 && pf.count == (misclassified_indices ? 18 : 20) && pf.cash_cent == 98765432123LL);
     CHECK(pf.privacy_mask && pf.sort_mode == (padded ? 0 : 3) && pf.col_mode == (padded ? 0 : 2));
     CHECK(cfg.edge == EDGE_RIGHT && dash_orientation_mode() == MODE_EDGE_PAGES);
     CHECK(cfg.edge_page[0] == PAGE_PORTFOLIO && cfg.edge_page[1] == PAGE_WATCH &&
           cfg.edge_page[2] == PAGE_CLOCK && cfg.edge_page[3] == PAGE_MARKET);
     CHECK(cfg.refresh_sec == 3 && cfg.sleep_sec == 600 && cfg.brightness == 77 && cfg.source_mode == SOURCE_SINA);
     CHECK(cfg.green_up && cfg.sort_by_change && cfg.dim_clock);
+    int held = 0;
     for (int i = 0; i < 43; ++i) {
         const security_t *s;
+        if (misclassified_indices && (i == 27 || i == 36)) {
+            quote_t q;
+            CHECK(!dash_quote_get(i == 27 ? "sh000852" : "sz399300", &q));
+            continue;
+        }
         if (i < 3) s = &dash_indices[i];
         else {
             char symbol[10], name[64];
@@ -722,12 +728,12 @@ static void deployed20(bool padded)
             snprintf(name, sizeof(name), "旧名%02d", i);
             memset(name + 8, 'A', 55);
             name[63] = 0;
-            s = pos ? &pf.items[i - 23].security : &cfg.watch[i - 3];
+            s = pos ? &pf.items[held].security : &cfg.watch[i - 3];
             CHECK(!strcmp(s->symbol, symbol) && !strcmp(s->name, name));
             const asset_kind_t kinds[] = {ASSET_STOCK, ASSET_ETF, ASSET_BOND};
             CHECK(s->kind == kinds[i % 3]);
             if (pos) {
-                const position_t *p = &pf.items[i - 23];
+                const position_t *p = &pf.items[held++];
                 CHECK(p->shares == 100000000 - i && p->cost_milli == -999999990 + i);
                 CHECK(p->updated_at == 4102444800LL - i);
             }
@@ -889,8 +895,10 @@ int main(int argc, char **argv)
     else if (!strcmp(step, "verify-full-union")) full_union(false);
     else if (!strcmp(step, "legacy-fixtures")) legacy_fixtures();
     else if (!strcmp(step, "verify-legacy")) verify_legacy(true);
-    else if (!strcmp(step, "legacy20-modes")) deployed20(false);
-    else if (!strcmp(step, "legacy20-padding")) deployed20(true);
+    else if (!strcmp(step, "legacy20-modes")) deployed20(false, false);
+    else if (!strcmp(step, "legacy20-padding")) deployed20(true, false);
+    else if (!strcmp(step, "legacy20-indices-modes")) deployed20(false, true);
+    else if (!strcmp(step, "legacy20-indices-padding")) deployed20(true, true);
     else if (!strcmp(step, "migration-fails")) verify_legacy(false);
     else if (!strcmp(step, "wip-padding")) wip_positions(0xa5);
     else if (!strcmp(step, "wip-plausible-padding")) wip_positions(1);

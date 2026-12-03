@@ -13,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 MAIN = HERE.parents[1] / "main"
 
-def legacy20_files(directory, padded=False):
+def legacy20_files(directory, padded=False, misclassified_indices=False):
     """Frozen Xtensa offsets from the 20/20 firmware. No current C types or encoders."""
     cfg = bytearray(1644)
     pf = bytearray(2112 if padded else 2107)
@@ -23,6 +23,8 @@ def legacy20_files(directory, padded=False):
         symbols.append(f"sz{1003 + i:06d}")
     for i in range(20):
         symbols.append(f"sh{600043 + i:06d}")
+    if misclassified_indices:
+        symbols[27], symbols[36] = "sh000852", "sz399300"
     struct.pack_into("<I", cfg, 0, 375)
     struct.pack_into("<B3x6IHH4BI", cfg, 1604, 20, 2, 2, 3, 2, 0, 1, 3, 600, 77, 1, 1, 1, 2)
     struct.pack_into("<I", pf, 0, 492)
@@ -95,6 +97,8 @@ CASES = {
     "old cfg_v1 layout and 23-slot quote migration": ("legacy-fixtures", "verify-legacy", "verify-legacy"),
     "deployed 20/20 settings, 2107-byte positions, 43-slot depth": ("legacy20-modes", "legacy20-modes"),
     "deployed 20/20 settings, 2112-byte padded positions, 43-slot depth": ("legacy20-padding", "legacy20-padding"),
+    "2107-byte positions skip misclassified indices and keep the account": ("legacy20-indices-modes",) * 2,
+    "2112-byte positions skip misclassified indices and keep the account": ("legacy20-indices-padding",) * 2,
     "failed migration preserves old flash and retries on next boot": (
         "legacy-fixtures", "migration-fails", "verify-legacy"),
     "WIP position padding cannot invalidate holdings": (
@@ -140,7 +144,8 @@ def main():
             disk = root / str(index)
             disk.mkdir()
             if steps[0].startswith("legacy20-"):
-                legacy20_files(disk, padded=steps[0] == "legacy20-padding")
+                legacy20_files(disk, padded=steps[0].endswith("-padding"),
+                               misclassified_indices="-indices-" in steps[0])
             elif steps[0] != "legacy-fixtures":
                 steps = ("seed", *steps)
             for step in steps:
