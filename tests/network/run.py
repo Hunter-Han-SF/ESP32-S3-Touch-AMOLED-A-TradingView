@@ -1,5 +1,7 @@
 """Run the production Wi-Fi worker and HTTP handlers with a deterministic host radio."""
 import argparse
+import gzip
+import sys
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -21,15 +23,16 @@ CASES = ('first-setup', 'manual-reconfigure', 'saved-offline', 'radio-start-fail
          'invalid-password', 'open-router', 'pin-zero', 'pin-maximum', 'late-ap-address',
          'phone-handoff', 'lost-handoff-ack', 'expired-handoff', 'numeric-handoff', 'scan-list', 'search-api', 'refresh-api', 'portal-memory',
          'candidate-retry', 'candidate-retry-limits', 'candidate-retry-deadline',
-         'portfolio-form', 'portfolio-backup', 'portfolio-validation', 'portfolio-cas', 'portfolio-storage', 'portfolio-preview')
+         'portfolio-form', 'portfolio-backup', 'portfolio-validation', 'portfolio-cas', 'portfolio-storage', 'portfolio-preview',
+         'portfolio-summary', 'portal-page')
 
 
 def check_http(port):
     token = ''
     get_bytes = {}
 
-    def request(path, body=None, status=200, *, paired=True, content_type='application/json'):
-        headers = {'Host': '192.168.1.19'}  # The simulated board's LAN address
+    def request(path, body=None, status=200, *, paired=True, content_type='application/json', extra=None):
+        headers = {'Host': '192.168.1.19', **(extra or {})}  # The simulated board's LAN address
         if paired and token:
             headers['X-Dashboard-Token'] = token
         if body is not None:
@@ -48,7 +51,7 @@ def check_http(port):
                 return
             if path == '/':
                 assert response.getheader('Content-Type') == 'text/html; charset=utf-8'
-                return data
+                return data if extra is None else (data, response.getheader('Content-Encoding'))
             assert response.getheader('Content-Type') == 'application/json'
             if body is None:
                 get_bytes[path] = len(data)
@@ -57,7 +60,11 @@ def check_http(port):
             conn.close()
 
     config, portfolio = '/api/config', '/api/portfolio'
-    assert request('/') == (MAIN / 'portal.html').read_bytes()
+    page = (MAIN / 'portal.html').read_bytes()
+    assert request('/') == page
+    packed, encoding = request('/', extra={'Accept-Encoding': 'gzip'})
+    assert encoding == 'gzip' and gzip.decompress(packed) == page
+    print(f'PASS  HTTP /  {len(page)} bytes raw, {len(packed)} bytes gzip', flush=True)
     for path in (config, portfolio):
         request(path, status=401)
         request(path, {'base': {}, 'set': {}}, 401)
@@ -117,6 +124,16 @@ def check_http(port):
     request('/api/calendar', b'{}'.ljust(6001), 413)
     assert request(config) == cfg and request(portfolio) == pf
 
+    request('/api/portfolio/summary', status=401, paired=False)
+    valuation = request('/api/portfolio/summary')
+    assert set(valuation) == {'revision', 'summary', 'positions'} and valuation['revision'] > 0
+    assert valuation['summary']['cash_cent'] == pf['cash_cent'] and valuation['summary']['count'] == list_capacity
+    assert valuation['summary']['quoted'] == 0 and valuation['summary']['today_valid'] is False
+    assert valuation['summary']['pnl_bp'] is None and valuation['summary']['weight_bp'] is None
+    assert valuation['positions'] == [dict(symbol=r['symbol'], shares=r['shares'], cost_milli=r['cost_milli'],
+                                          pnl_cent=None) for r in items]
+    print('PASS  HTTP /api/portfolio/summary', flush=True)
+
 
 def run_loopback(binary, root):
     with subprocess.Popen([binary, 'http-loopback'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=root) as device:
@@ -124,14 +141,16 @@ def run_loopback(binary, root):
             def dispatch(self):
                 length = int(self.headers['Content-Length']) if self.command == 'POST' else -1
                 fields = [self.path, self.headers['Host'], self.headers.get('X-Dashboard-Token', '-'),
-                          self.headers.get('Content-Type', '-'), str(length)]
+                          self.headers.get('Content-Type', '-'), self.headers.get('Accept-Encoding', '-'), str(length)]
                 device.stdin.write((' '.join(fields) + '\n').encode('ascii'))
                 if length >= 0:
                     device.stdin.write(self.rfile.read(length))
                 device.stdin.flush()
-                status, size, media_type = device.stdout.readline().decode('ascii').rstrip().split(' ', 2)
+                status, size, encoding, media_type = device.stdout.readline().decode('ascii').rstrip().split(' ', 3)
                 self.send_response(int(status))
                 self.send_header('Content-Type', media_type)
+                if encoding != '-':
+                    self.send_header('Content-Encoding', encoding)
                 self.send_header('Content-Length', size)
                 self.end_headers()
                 self.wfile.write(device.stdout.read(int(size)))
@@ -173,13 +192,20 @@ def main():
         html = (MAIN / 'portal.html').read_bytes().decode('utf-8')
         (root / 'portal_page.inc').write_text('\n'.join(json.dumps(line, ensure_ascii=False)
                                                       for line in html.splitlines(keepends=True)), encoding='utf-8')
+        subprocess.run([sys.executable, MAIN / 'portal_gzip.py', MAIN / 'portal.html', root / 'portal.html.gz'], check=True)
+        # Match ESP-IDF's linker labels with the actual compressed bytes, including embedded NULs.
+        asm = root / 'page.S'
+        asm.write_text('\n'.join(['.section .rdata' if os.name == 'nt' else '.section .rodata',
+                                 '.global _binary_portal_html_gz_start', '.global _binary_portal_html_gz_end',
+                                 '_binary_portal_html_gz_start:', '.incbin "portal.html.gz"', '_binary_portal_html_gz_end:',
+                                 '' if os.name == 'nt' else '.section .note.GNU-stack,"",@progbits', '']), encoding='ascii')
         binary = root / ('network.exe' if os.name == 'nt' else 'network')
         subprocess.run([
             os.environ.get('CC', 'gcc'), '-std=gnu17', '-D_POSIX_C_SOURCE=200809L',
             '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-sign-compare', '-pthread',
             '-I', root, '-I', HERE, '-I', MAIN, '-I', cjson,
             MAIN / 'network.c', MAIN / 'network_portal.c', cjson / 'cJSON.c',
-            HERE / 'mock_sdk.c', HERE / 'test_network.c', '-lm', '-o', binary,
+            HERE / 'mock_sdk.c', HERE / 'test_network.c', asm, '-lm', '-o', binary,
         ], cwd=root, check=True)
         for case in CASES:
             subprocess.run([binary, case], cwd=root, timeout=10, check=True)

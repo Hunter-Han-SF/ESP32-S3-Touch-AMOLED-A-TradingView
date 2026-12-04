@@ -1,6 +1,7 @@
 #include "network.h"
 #include "calendar.h"
 #include "lookup.h"
+#include "portfolio_summary.h"
 #include "refresh.h"
 
 #include <inttypes.h>
@@ -9,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -16,6 +18,8 @@
 #include "lwip/sockets.h"
 
 extern const char portal_html[] asm("_binary_portal_html_start");
+extern const unsigned char portal_gz[] asm("_binary_portal_html_gz_start");
+extern const unsigned char portal_gz_end[] asm("_binary_portal_html_gz_end");
 static esp_netif_t *station, *access_point;
 static char bearer[33];    /* 160 random bits, never used in URLs, cookies or HTML */
 static int pair_failures;
@@ -337,6 +341,75 @@ invalid:
     return error(req, "500 Internal Server Error", "无法生成设备数据");
 }
 
+/* HTTPD has one handler task. Cache the ready-to-send bytes in PSRAM; other clients at the
+ * same store version and session need only a version check and a bounded send from memory. */
+static struct {
+    valuation_version_t version;
+    valuation_session_t session;
+    size_t length;
+    valuation_book_t book;
+    char json[512 + DASH_POS_MAX * 128];
+} *valuation;
+
+/* Cents and basis points are already rounded. Avoid float formatting for ordinary amounts
+ * and avoid out-of-range integer casts for very large returns on a near-zero cost basis. */
+static const char *json_amount(double value, char buf[32])
+{
+    if (!isfinite(value)) return "null";
+    if (value >= -0x1p63 && value < 0x1p63) snprintf(buf, 32, "%" PRId64, (int64_t)value);
+    else snprintf(buf, 32, "%.17g", value);
+    return buf;
+}
+
+static size_t format_valuation(void)
+{
+    const valuation_book_t *book = &valuation->book;
+    const size_t capacity = sizeof(valuation->json);
+    char *text = valuation->json;
+    portfolio_summary_t sum;
+    portfolio_summary(book, valuation->session, &sum);
+    char mv[32], pnl[32], rate[32], today[32], today_rate[32], weight[32];
+    int n = snprintf(text, capacity, "{\"revision\":%" PRIu32 ",\"summary\":{\"count\":%d,\"cash_cent\":%" PRId64
+                     ",\"quoted\":%d,\"asof\":%" PRId64 ",\"market_value_cent\":%s,\"pnl_cent\":%s,\"pnl_bp\":%s,"
+                     "\"today_pnl_cent\":%s,\"today_bp\":%s,\"today_valid\":%s,\"estimated\":%s,\"weight_bp\":%s},\"positions\":[",
+                     valuation->version.portfolio, book->count, book->cash_cent, sum.quoted, (int64_t)sum.asof,
+                     json_amount(sum.market_value_cent, mv), json_amount(sum.pnl_cent, pnl), json_amount(sum.pnl_bp, rate),
+                     json_amount(sum.today_pnl_cent, today), json_amount(sum.today_bp, today_rate), sum.today_valid ? "true" : "false",
+                     sum.estimated ? "true" : "false", json_amount(sum.weight_bp, weight));
+    if (n < 0 || (size_t)n >= capacity) return 0;
+    size_t used = n;
+    for (int i = 0; i < book->count; ++i) {
+        const valuation_row_t *r = &book->rows[i];
+        n = snprintf(text + used, capacity - used, "%s{\"symbol\":\"%s\",\"shares\":%" PRId64
+                     ",\"cost_milli\":%" PRId64 ",\"pnl_cent\":%s}", i ? "," : "", r->symbol, r->shares,
+                     r->cost_milli, json_amount(sum.item_pnl_cent[i], pnl));
+        if (n < 0 || (size_t)n >= capacity - used) return 0;
+        used += n;
+    }
+    if (capacity - used < 3) return 0;
+    memcpy(text + used, "]}", 3);
+    return used + 2;
+}
+
+static esp_err_t send_summary(httpd_req_t *req)
+{
+    if (!valuation) {
+        valuation = heap_caps_malloc(sizeof(*valuation), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!valuation) return error(req, "503 Service Unavailable", "内存不足，请重试");
+        memset(valuation, 0, sizeof(*valuation));
+    }
+    time_t now = time(NULL);
+    valuation_session_t session = valuation_session(now, dash_market_stage(now));
+    bool changed = dash_valuation_read(&valuation->version, !valuation->length, &valuation->book);
+    if (changed || session.day != valuation->session.day || session.preopen != valuation->session.preopen) {
+        valuation->session = session;
+        valuation->length = format_valuation();
+        if (!valuation->length) return error(req, "500 Internal Server Error", "无法生成持仓估值");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, valuation->json, valuation->length);
+}
+
 static bool setting_value(const char *key, const cJSON *value, int low, int high)
 {
     return integer(value, low, high) && (strcmp(key, "refresh") || dash_refresh_valid(value->valueint));
@@ -484,25 +557,44 @@ static esp_err_t save_portfolio(httpd_req_t *req, cJSON *body)
     return ESP_OK; /* The caller releases the parsed patch before serializing the reply. */
 }
 
+/* Copy a JSON string body, escaping the two characters that can break out of it. Names have
+ * already passed utf8_label, which rejects control bytes. */
+static char *json_copy(char *out, char *end, const char *s)
+{
+    while (*s && end - out > 2) {
+        if (*s == '"' || *s == '\\') *out++ = '\\';
+        *out++ = *s++;
+    }
+    *out = 0;
+    return out;
+}
+
+/* Every open page polls this every few seconds: format it in place, no heap. */
 static esp_err_t send_network(httpd_req_t *req, bool on_ap)
 {
     portal_network_t link;
     network_public_status(&link);
-    cJSON *obj = cJSON_CreateObject(), *names = cJSON_AddArrayToObject(obj, "networks");
-    bool ok = names && cJSON_AddStringToObject(obj, "sta", link.sta_ip) &&
-              cJSON_AddStringToObject(obj, "ap", link.ap_ip) && cJSON_AddBoolToObject(obj, "on_ap", on_ap) &&
-              cJSON_AddBoolToObject(obj, "wifi_configured", link.wifi_configured) &&
-              cJSON_AddStringToObject(obj, "result", link.result) && cJSON_AddStringToObject(obj, "link", link.link) &&
-              cJSON_AddStringToObject(obj, "lan_host", network_lan_host()) &&
-              cJSON_AddStringToObject(obj, "scan_state", link.scan_state) && cJSON_AddBoolToObject(obj, "scanning", link.scanning);
-    for (unsigned i = 0; ok && i < link.count; ++i) {
-        if (!utf8_label(link.networks[i], 32)) continue;
-        cJSON *name = cJSON_CreateString(link.networks[i]);
-        ok = name && cJSON_AddItemToArray(names, name);
-        if (!ok) cJSON_Delete(name);
+    char text[1280], *p = text, *end = text + sizeof(text);
+    int n = snprintf(p, end - p, "{\"sta\":\"%s\",\"ap\":\"%s\",\"on_ap\":%s,\"wifi_configured\":%s,\"result\":\"%s\",\"link\":\"%s\","
+                    "\"lan_host\":\"%s\",\"scan_state\":\"%s\",\"scanning\":%s,\"networks\":[",
+                     link.sta_ip, link.ap_ip, on_ap ? "true" : "false", link.wifi_configured ? "true" : "false",
+                     link.result, link.link, network_lan_host(), link.scan_state, link.scanning ? "true" : "false");
+    if (n < 0 || n >= end - p) return error(req, "500 Internal Server Error", "无法生成网络状态");
+    p += n;
+    bool first = true;
+    for (unsigned i = 0; i < link.count; ++i) {
+        if (!utf8_label(link.networks[i], 32) || end - p < 2 * 32 + 8) continue;
+        if (!first) *p++ = ',';
+        first = false;
+        *p++ = '"';
+        p = json_copy(p, end, link.networks[i]);
+        *p++ = '"';
     }
-    if (!ok) { cJSON_Delete(obj); obj = NULL; }
-    return send_json(req, obj);
+    *p++ = ']';
+    *p++ = '}';
+    *p = 0;
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, text);
 }
 
 static esp_err_t preview(httpd_req_t *req, cJSON *body)
@@ -702,6 +794,44 @@ static esp_err_t pair(httpd_req_t *req, cJSON *body)
     return send_token(req);
 }
 
+/* Accept-Encoding weights are ASCII decimals between zero and one. An explicit gzip entry
+ * takes precedence over a wildcard, including when the client disables it with q=0. */
+static bool accepts_gzip(char *header)
+{
+    bool wildcard = false;
+    char *next = NULL;
+    for (char *entry = strtok_r(header, ",", &next); entry; entry = strtok_r(NULL, ",", &next)) {
+        entry += strspn(entry, " \t");
+        size_t len = strcspn(entry, "; \t");
+        bool gzip = len == 4 && !strncasecmp(entry, "gzip", len);
+        if (!gzip && !(len == 1 && *entry == '*')) continue;
+        char *param = strchr(entry, ';');
+        bool enabled = true;
+        if (param) {
+            param += 1 + strspn(param + 1, " \t");
+            if (strncasecmp(param, "q=", 2)) continue;
+            param += 2;
+            enabled = *param == '1' || (*param == '0' && param[1] == '.' &&
+                      strcspn(param + 2, "123456789") < strspn(param + 2, "0123456789"));
+        }
+        if (gzip) return enabled;
+        wildcard = enabled;
+    }
+    return wildcard;
+}
+static esp_err_t send_page(httpd_req_t *req)
+{
+    char encoding[64];
+    httpd_resp_set_hdr(req, "Vary", "Accept-Encoding");
+    if (httpd_req_get_hdr_value_str(req, "Accept-Encoding", encoding, sizeof(encoding)) == ESP_OK && accepts_gzip(encoding)) {
+        httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+        return httpd_resp_send(req, (const char *)portal_gz, portal_gz_end - portal_gz);
+    }
+    static size_t raw_len; /* measured once per boot: the embedded page never changes */
+    if (!raw_len) raw_len = strlen(portal_html);
+    return httpd_resp_send(req, portal_html, raw_len);
+}
+
 static esp_err_t handle(httpd_req_t *req)
 {
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -716,15 +846,16 @@ static esp_err_t handle(httpd_req_t *req)
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
         httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
         httpd_resp_set_type(req, "text/html; charset=utf-8");
-        return httpd_resp_sendstr(req, portal_html);
+        return send_page(req);
     }
     if (!strcmp(req->uri, "/api/handoff-ready")) return handoff_probe(req, net);
     if (!strcmp(req->uri, "/api/handoff-status")) return handoff_status(req, net);
     bool pairing = !strcmp(req->uri, "/api/pair"), redeem = !strcmp(req->uri, "/api/handoff");
     bool ack = !strcmp(req->uri, "/api/handoff-ack");
     if (!pairing && !redeem && !ack && !authorized(req)) return error(req, "401 Unauthorized", "请先输入屏幕上的配对码");
-    bool portfolio_req = !strcmp(req->uri, "/api/portfolio");
+    bool portfolio_req = !strcmp(req->uri, "/api/portfolio"), summary_req = !strcmp(req->uri, "/api/portfolio/summary");
     if (req->method == HTTP_GET) {
+        if (summary_req) return send_summary(req);
         if (!strcmp(req->uri, "/api/link")) return send_network(req, net == access_point);
         return send_snapshot(req, portfolio_req);
     }
@@ -782,6 +913,7 @@ esp_err_t network_portal_start(esp_netif_t *sta, esp_netif_t *ap)
         {.uri = "/api/config", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/portfolio", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/portfolio", .method = HTTP_POST, .handler = handle},
+        {.uri = "/api/portfolio/summary", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/link", .method = HTTP_GET, .handler = handle},
         {.uri = "/api/wifi", .method = HTTP_POST, .handler = handle},
         {.uri = "/api/setup", .method = HTTP_POST, .handler = handle},

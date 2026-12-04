@@ -1,5 +1,6 @@
 #include "dashboard.h"
 #include "market_parse.h"
+#include "portfolio_summary.h"
 #include "nvs.h"
 
 #include <math.h>
@@ -307,6 +308,31 @@ static void generations(void)
     CHECK(dash_config_save(&cfg) == ESP_OK);
     dash_quote_generations(&all, &prices);
     CHECK(all == 5 && prices == 3 && dash_quotes_generation() == all);
+
+    valuation_version_t version = {0};
+    valuation_book_t book;
+    dash_portfolio_t pf = positions();
+    CHECK(dash_portfolio_save(&pf) == ESP_OK);
+    CHECK(dash_valuation_read(&version, true, &book));
+    CHECK(book.count == pf.count && book.cash_cent == pf.cash_cent && !book.rows[0].price);
+    q = sample(&pf.items[0].security, false);
+    dash_quote_put(&q);
+    CHECK(dash_valuation_read(&version, false, &book));
+    CHECK(!strcmp(book.rows[0].symbol, q.symbol) && book.rows[0].price == q.price);
+    CHECK(book.rows[0].asof == q.asof && book.rows[0].cost_milli == pf.items[0].cost_milli);
+    ++q.fetched;
+    q.ask_size[1] = 75;
+    dash_quote_put(&q);
+    CHECK(!dash_valuation_read(&version, false, &book));
+    q.previous = 3;
+    dash_quote_put(&q);
+    CHECK(dash_valuation_read(&version, false, &book) && book.rows[0].previous == 3);
+    ++q.asof;
+    dash_quote_put(&q);
+    CHECK(dash_valuation_read(&version, false, &book) && book.rows[0].asof == q.asof);
+    pf.items[0].shares++;
+    CHECK(dash_portfolio_save(&pf) == ESP_OK);
+    CHECK(dash_valuation_read(&version, false, &book) && book.rows[0].shares == pf.items[0].shares);
 }
 
 static void invalid_quote(void)

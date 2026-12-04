@@ -1,5 +1,6 @@
 #include "dashboard.h"
 #include "refresh.h"
+#include "portfolio_summary.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -44,7 +45,7 @@ static struct store_state {
     quote_t quotes[DASH_QUOTES_MAX];
     store_io_t io; /* writer lock owns this buffer through nvs_commit */
 } *store;
-static uint64_t generation, price_generation, stored_generation;
+static uint64_t generation, price_generation, stored_generation, valuation_generation;
 static bool pending_prune;
 static SemaphoreHandle_t mutex, writer;
 static const char *TAG = "store";
@@ -134,7 +135,7 @@ static bool valid_quote(const quote_t *q)
 
 static void drop_quote(quote_t *q)
 {
-    if (valid_quote(q)) ++price_generation;
+    if (valid_quote(q)) { ++price_generation; ++valuation_generation; }
     memset(q, 0, sizeof(*q));
     ++generation;
     pending_prune = true;
@@ -565,6 +566,36 @@ void dash_quote_generations(uint64_t *all_quotes, uint64_t *prices)
     xSemaphoreGive(mutex);
 }
 
+bool dash_valuation_read(valuation_version_t *version, bool force, valuation_book_t *book)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    const dash_portfolio_t *pf = &store->portfolio;
+    bool changed = force || version->portfolio != pf->revision || version->quotes != valuation_generation;
+    if (changed) {
+        version->portfolio = pf->revision;
+        version->quotes = valuation_generation; /* Includes changes to previous close and source time. */
+        book->count = pf->count;
+        book->cash_cent = pf->cash_cent;
+        for (int i = 0; i < pf->count; ++i) {
+            const position_t *p = &pf->items[i];
+            valuation_row_t *r = &book->rows[i];
+            *r = (valuation_row_t){.shares = p->shares, .cost_milli = p->cost_milli, .updated_at = p->updated_at};
+            memcpy(r->symbol, p->security.symbol, sizeof(r->symbol));
+            for (int j = 0; j < DASH_QUOTES_MAX; ++j) {
+                const quote_t *q = &store->quotes[j];
+                if (q->symbol[0] && !strcmp(q->symbol, r->symbol)) {
+                    r->price = q->price;
+                    r->previous = q->previous;
+                    r->asof = q->asof;
+                    break;
+                }
+            }
+        }
+    }
+    xSemaphoreGive(mutex);
+    return changed;
+}
+
 bool dash_quote_get(const char *symbol, quote_t *out)
 {
     bool found = false;
@@ -606,6 +637,8 @@ void dash_quote_put(const quote_t *quote)
         }
         if (slot && (!slot->symbol[0] || (slot->asof <= quote->asof && !same_quote(slot, quote)))) {
             if (!slot->symbol[0] || slot->price != quote->price) ++price_generation;
+            if (!slot->symbol[0] || slot->asof != quote->asof || slot->price != quote->price ||
+                memcmp(&slot->previous, &quote->previous, sizeof(slot->previous))) ++valuation_generation;
             *slot = *quote;
             ++generation;
         }

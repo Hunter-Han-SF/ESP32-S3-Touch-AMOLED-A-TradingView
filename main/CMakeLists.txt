@@ -8,3 +8,12 @@ idf_component_register(
                   esp_lcd espressif__esp_lcd_touch espressif__esp_lcd_co5300
     EMBED_TXTFILES "portal.html"
 )
+
+# Generate the browser representation on the build host. Both representations live in flash.
+idf_build_get_property(python PYTHON)
+set(portal_gz "${CMAKE_CURRENT_BINARY_DIR}/portal.html.gz")
+add_custom_command(OUTPUT "${portal_gz}"
+    COMMAND "${python}" "${COMPONENT_DIR}/portal_gzip.py" "${COMPONENT_DIR}/portal.html" "${portal_gz}"
+    DEPENDS "${COMPONENT_DIR}/portal.html" "${COMPONENT_DIR}/portal_gzip.py"
+    VERBATIM)
+target_add_binary_data(${COMPONENT_LIB} "${portal_gz}" BINARY)
