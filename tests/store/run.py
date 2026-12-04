@@ -48,6 +48,50 @@ def legacy20_files(directory, padded=False, misclassified_indices=False):
         (directory / ("dashboard." + key)).write_bytes(value)
 
 
+def check_config_compatibility(binary, root):
+    # Frozen v1 ABI. Seed raw and segmented records independently of the production encoder.
+    fixtures = (
+        (20, b"\xa5\x7f\xff", False),
+        (20, b"P\x01\xa0", True), (30, b"P\x02\xa3", False),  # An exact tag is still padding in these formats.
+        (30, b"\x00\x00\x00", True), (30, b"\xff\x02\xa3", True),
+        (30, b"P\x01\xff", True), (30, b"P\x03\xa2", True),
+    )
+    for case, (slots, padding, segmented) in enumerate(fixtures):
+        disk = root / f"compat-{case}"
+        disk.mkdir()
+        count_offset = 4 + 80 * slots
+        original = bytearray(count_offset + 40)
+        struct.pack_into("<I", original, 0, 375)
+        for i in range(slots):
+            struct.pack_into("<10s64s2xI", original, 4 + 80 * i, f"sz{1000 + i:06d}".encode(),
+                             f"旧名{i:02d}".encode(), (0, 2, 3)[i % 3])
+        struct.pack_into("<B3s6IHH4BI", original, count_offset, slots, padding, 2, 2, 3, 2, 0, 1, 3, 600, 77, 1, 0, 1, 2)
+        key = disk / "dashboard.cfg_v1"
+        if segmented:
+            key.write_bytes(struct.pack("<2sH", b"D2", len(original)))
+            for off in range(0, len(original), 384):
+                (disk / f"dashboard.ca{off // 384:02d}").write_bytes(original[off:off + 384])
+        else:
+            key.write_bytes(original)
+
+        for save, (before, after) in enumerate(((0, 1), (1, 2), (2, 0), (0, 1)), 1):
+            subprocess.run([binary, "power-save", str(before), str(after)], cwd=disk, check=True)
+            # Decode each new bank exactly as the previous 30-entry firmware did.
+            bank = (disk / "dashboard.banks").read_bytes()[0] & 1
+            assert bank == save % 2
+            header = disk / ("dashboard.cfg_b" if bank else "dashboard.cfg_v1")
+            assert header.read_bytes() == struct.pack("<2sH", b"D2", 2444)
+            parts = []
+            for off in range(0, 2444, 384):
+                part = (disk / f"dashboard.c{'ab'[bank]}{off // 384:02d}").read_bytes()
+                assert len(part) == min(384, 2444 - off)
+                parts.append(part)
+            saved = b"".join(parts)
+            assert struct.unpack_from("<I", saved)[0] == 375 + save
+            assert saved[4:count_offset] == original[4:count_offset]  # Every populated watch row.
+            assert saved[2404] == slots and saved[2408:] == original[count_offset + 4:]
+
+
 # Each step runs in a new process. Only committed mock NVS files survive.
 CASES = {
     "settings CAS and reboot": ("cas", "verify-cas"),
@@ -158,7 +202,9 @@ def main():
                     break
             else:
                 print(f"PASS  {case}", flush=True)
-        print(f"{len(CASES) - failures} passed, {failures} failed")
+        check_config_compatibility(binary, root)
+        print("PASS  1644/2444-byte config upgrades, all power-save modes, and previous-firmware bank decoding")
+        print(f"{len(CASES) + 1 - failures} passed, {failures} failed")
         return int(bool(failures))
 
 

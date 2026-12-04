@@ -12,6 +12,7 @@ LV_FONT_DECLARE(dash_font);
 
 extern uint16_t frame[480][480];
 extern unsigned flushes;
+extern bool host_ui_parked;
 extern uint64_t flushed_pixels, measured_pixels;
 void host_measure_region(lv_area_t area);
 void host_use_panel_strips(void);

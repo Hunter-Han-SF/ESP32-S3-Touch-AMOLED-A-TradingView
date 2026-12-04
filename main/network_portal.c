@@ -297,7 +297,8 @@ static bool replace_watch(dash_config_t *cfg, const cJSON *arr)
     X("top", edge_page[EDGE_TOP], PAGE_CLOCK, PAGE_PORTFOLIO) X("left", edge_page[EDGE_LEFT], PAGE_CLOCK, PAGE_PORTFOLIO) \
     X("right", edge_page[EDGE_RIGHT], PAGE_CLOCK, PAGE_PORTFOLIO) X("refresh", refresh_sec, 0, UINT16_MAX) \
     X("sleep", sleep_sec, 0, 3600) X("brightness", brightness, 1, 100) X("green", green_up, 0, 1) \
-    X("sort", sort_by_change, 0, 1) X("dim", dim_clock, 0, 1) X("source", source_mode, SOURCE_AUTO, SOURCE_SINA)
+    X("sort", sort_by_change, 0, 1) X("dim", dim_clock, 0, 1) X("power_save", power_save, POWER_SAVE_AUTO, POWER_SAVE_OFF) \
+    X("source", source_mode, SOURCE_AUTO, SOURCE_SINA)
 
 /* GET and a successful portfolio POST share this writer. Keep one bounded output
  * buffer, even at capacity, and let cJSON escape names from current or older stores. */

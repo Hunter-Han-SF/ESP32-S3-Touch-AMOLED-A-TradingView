@@ -17,7 +17,8 @@ static sector_snapshot_t sector_sample;
 static chart_t minute_sample, candles[3];
 static const char *stage_sample = "连续竞价", *source_sample = "腾讯";
 static board_power_t power = {.usb = true, .battery = true, .percent = 68};
-static bool power_valid = true;
+static bool power_valid = true, panel_on;
+static uint8_t panel_brightness;
 static unsigned saves;
 static void (*before_replace)(void), (*before_pf_replace)(void);
 static unsigned quote_reads, config_reads, portfolio_reads, revision_reads;
@@ -76,9 +77,13 @@ static void phone_mode(orientation_mode_t mode) {
     dash_config_get(&cfg);
 }
 void dash_board_orientation(key_edge_t e) { edge = e; }
-void dash_board_screen(bool on, uint8_t brightness) { (void)on; (void)brightness; }
+void dash_board_screen(bool on, uint8_t brightness) { panel_on = on; panel_brightness = on ? brightness : 0; }
+void dash_board_ui_idle(void) {
+    host_ui_parked = !panel_on && board_power_saver_active(dash_power_save_mode(), power_valid, &power);
+}
+void dash_board_ui_resume(void) { host_ui_parked = false; }
 bool dash_board_power(board_power_t *out) {
-    *out = power;
+    if (out) *out = power;
     return power_valid;
 }
 esp_err_t esp_lv_adapter_lock(int32_t timeout_ms) { (void)timeout_ms; return ESP_OK; }
@@ -141,6 +146,34 @@ static void first_connection(bool delayed) {
     net.online = true; pump(800);
     CHECK(!any("Wi-Fi 已连接"));
     puts("PASS first Wi-Fi connection, removal of setup details and one-time status");
+}
+
+static void power_cases(void) {
+    net.wifi_configured = net.online = true;
+    CHECK(dash_ui_start() == ESP_OK);
+    pump(800);
+    CHECK(panel_on && cfg.power_save == POWER_SAVE_AUTO && panel_brightness == cfg.brightness);
+    power.usb = false; power.percent = -1; pump(800);
+    CHECK(panel_brightness == 35);
+    power.usb = true; pump(800);
+    CHECK(panel_brightness == cfg.brightness);
+    tap_action("设置"); tap_action("省电模式"); tap_action("开启");
+    CHECK(cfg.power_save == POWER_SAVE_ON && panel_brightness == 35);
+    key(INPUT_POWER);
+    CHECK(!panel_on && !view_awake && host_ui_parked);
+    uint32_t tick = lv_tick_get();
+    key(INPUT_NEXT); pump(800);
+    CHECK(lv_tick_get() == tick && host_ui_parked);
+    key(INPUT_POWER);
+    CHECK(panel_on && view_awake && !host_ui_parked && page == PAGE_SETTINGS && panel_brightness == 35);
+    pump(250);
+    tap_action("省电模式"); tap_action("关闭");
+    power.usb = false; pump(800);
+    CHECK(cfg.power_save == POWER_SAVE_OFF && panel_brightness == cfg.brightness);
+    cfg.power_save = POWER_SAVE_AUTO; cfg.brightness = 12;
+    CHECK(dash_config_save(&cfg) == ESP_OK); pump(900);
+    CHECK(panel_brightness == 12);
+    puts("PASS automatic battery/USB brightness, forced saver, PWR wake from a parked GUI, lower saved brightness");
 }
 
 static void clock_and_keys(const char *frames) {
@@ -568,6 +601,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "portfolio-detail")) portfolio_detail(frames);
     else if (!strcmp(argv[1], "portfolio-depth-replay")) depth_replay(frames);
     else if (!strcmp(argv[1], "portfolio-scroll")) portfolio_scroll();
+    else if (!strcmp(argv[1], "power")) power_cases();
     else if (!strcmp(argv[1], "direct")) first_connection(false);
     else if (!strcmp(argv[1], "delayed")) first_connection(true);
     else {

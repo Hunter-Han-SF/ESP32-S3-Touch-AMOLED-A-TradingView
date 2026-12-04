@@ -70,6 +70,7 @@
     {"id": "bright",    "label": "亮度",       "group": 0},
     {"id": "sleep",     "label": "自动熄屏",   "group": 0},
     {"id": "dim",       "label": "低亮时钟",   "group": 0},
+    {"id": "power_save", "label": "省电模式",   "group": 0},
     {"id": "pair",      "label": "手机管理",   "group": 1},
     {"id": "test",      "label": "九点触控",   "group": 1},
     {"id": "source",    "label": "快照数据源", "group": 2},

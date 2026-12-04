@@ -32,7 +32,7 @@ static dash_config_t settings(void)
         .revision = 2, .count = 3, .edge = EDGE_RIGHT, .mode = MODE_EDGE_PAGES,
         .edge_page = {PAGE_WATCH, PAGE_CLOCK, PAGE_MARKET, PAGE_WATCH},
         .refresh_sec = 30, .sleep_sec = 600, .brightness = 91, .source_mode = SOURCE_SINA,
-        .green_up = true, .sort_by_change = true, .dim_clock = true,
+        .green_up = true, .sort_by_change = true, .dim_clock = true, .power_save = POWER_SAVE_ON,
     };
     cfg.watch[0] = stock;
     cfg.watch[1] = etf;
@@ -62,6 +62,7 @@ static void expect_config(dash_config_t expected)
     CHECK(got.brightness == expected.brightness && got.source_mode == expected.source_mode);
     CHECK(got.green_up == expected.green_up && got.sort_by_change == expected.sort_by_change);
     CHECK(got.dim_clock == expected.dim_clock);
+    CHECK(got.power_save == expected.power_save && dash_power_save_mode() == expected.power_save);
 }
 
 static dash_portfolio_t read_portfolio(void)
@@ -105,6 +106,7 @@ static void expect_portfolio(dash_portfolio_t expected)
 static void seed(void)
 {
     CHECK(read_config().refresh_sec == 5);
+    CHECK(read_config().power_save == POWER_SAVE_AUTO && dash_power_save_mode() == POWER_SAVE_AUTO);
     expect_portfolio((dash_portfolio_t){.revision = 1});
     expect_revisions(1, 1);
     dash_config_t cfg = settings();
@@ -118,6 +120,8 @@ static void cas(void)
     dash_config_t first = read_config(), second = read_config();
     dash_config_t winner = first, loser = second;
     winner.brightness = 18;
+    winner.power_save = POWER_SAVE_OFF;
+    loser.power_save = POWER_SAVE_AUTO;
     loser.count = 0;
     CHECK(dash_config_replace(&first, &winner) == ESP_OK);
     CHECK(dash_config_replace(&second, &loser) == ESP_ERR_INVALID_STATE);
@@ -130,6 +134,17 @@ static void verify_cas(void)
     dash_config_t cfg = settings();
     ++cfg.revision;
     cfg.brightness = 18;
+    cfg.power_save = POWER_SAVE_OFF;
+    expect_config(cfg);
+}
+
+static void change_power_save(power_save_mode_t previous, power_save_mode_t next)
+{
+    dash_config_t cfg = read_config();
+    CHECK(cfg.power_save == previous && dash_power_save_mode() == previous);
+    cfg.power_save = next;
+    CHECK(dash_config_save(&cfg) == ESP_OK);
+    ++cfg.revision;
     expect_config(cfg);
 }
 
@@ -158,6 +173,11 @@ static void invalid_config(void)
         bad.refresh_sec = invalid_intervals[i];
         CHECK(dash_config_save(&bad) == ESP_ERR_INVALID_ARG);
     }
+    bad = before;
+    bad.power_save = (power_save_mode_t)-1;
+    CHECK(dash_config_save(&bad) == ESP_ERR_INVALID_ARG);
+    bad.power_save = (power_save_mode_t)3;
+    CHECK(dash_config_replace(&before, &bad) == ESP_ERR_INVALID_ARG);
     expect_config(before);
 }
 
@@ -366,6 +386,7 @@ static void failed_save(bool commit, bool checkpoint)
     dash_quotes_checkpoint();
     bad.count = 0;
     bad.brightness = 18;
+    bad.power_save = POWER_SAVE_OFF;
     if (commit) mock_fail_next_commit();
     else mock_fail_next_set();
     CHECK(dash_config_replace(&before, &bad) == ESP_FAIL);
@@ -711,6 +732,7 @@ static void verify_legacy(bool expanded)
     dash_config_t cfg = settings();
     cfg.revision = 37;
     cfg.count = 2;
+    cfg.power_save = POWER_SAVE_AUTO;
     expect_config(cfg);
     expect_portfolio((dash_portfolio_t){.revision = 1});
     expect_revisions(37, 1);
@@ -738,6 +760,7 @@ static void deployed20(bool padded, bool misclassified_indices)
           cfg.edge_page[2] == PAGE_CLOCK && cfg.edge_page[3] == PAGE_MARKET);
     CHECK(cfg.refresh_sec == 3 && cfg.sleep_sec == 600 && cfg.brightness == 77 && cfg.source_mode == SOURCE_SINA);
     CHECK(cfg.green_up && cfg.sort_by_change && cfg.dim_clock);
+    CHECK(cfg.power_save == POWER_SAVE_AUTO && dash_power_save_mode() == POWER_SAVE_AUTO);
     int held = 0;
     for (int i = 0; i < 43; ++i) {
         const security_t *s;
@@ -824,7 +847,7 @@ static void checkpoint_failure(bool retry)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 2 || (argc == 4 && strcmp(argv[1], "refresh") == 0));
+    CHECK(argc == 2 || (argc == 4 && (!strcmp(argv[1], "refresh") || !strcmp(argv[1], "power-save"))));
     const char *step = argv[1];
     if (!strcmp(step, "boot-read-error")) {
         mock_fail_next_get(active_key("pos_v1"));
@@ -833,8 +856,11 @@ int main(int argc, char **argv)
     }
     if (!strcmp(step, "migration-fails") || !strcmp(step, "add-after-boot-prune-fails")) mock_fail_next_commit();
     CHECK(dash_store_init() == ESP_OK);
-    if (argc == 4) change_refresh(atoi(argv[2]), atoi(argv[3]));
-    else if (strcmp(step, "seed") == 0) seed();
+    if (argc == 4) {
+        int previous = atoi(argv[2]), next = atoi(argv[3]);
+        if (!strcmp(step, "refresh")) change_refresh(previous, next);
+        else change_power_save((power_save_mode_t)previous, (power_save_mode_t)next);
+    } else if (strcmp(step, "seed") == 0) seed();
     else if (strcmp(step, "cas") == 0) cas();
     else if (strcmp(step, "verify-cas") == 0) verify_cas();
     else if (strcmp(step, "invalid-config") == 0) invalid_config();

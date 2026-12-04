@@ -79,11 +79,22 @@ def check_http(port):
     items = [{'symbol': f'sz{300000+i}', 'name': names[i % 2], 'kind': 0,
               'shares': 100000000-i, 'cost_milli': 9999999990, 'updated_at': 4102444800-i} for i in range(list_capacity)]
     old_cfg, old_pf = request(config), request(portfolio)
-    cfg = dict(old_cfg, watch=watch)
+    assert old_cfg['power_save'] == 0
+    cfg = dict(old_cfg, watch=watch, power_save=1)
     pf = dict(old_pf, items=items, cash_cent=99999999900, privacy=1)
     assert request(config, {'base': old_cfg, 'set': cfg}) == {}
     assert request(portfolio, {'base': old_pf, 'set': pf}) == pf
     assert request(config) == cfg and request(portfolio) == pf
+
+    for before, after in ((1, 2), (2, 0), (0, 1)):
+        assert request(config, {'base': {'power_save': before}, 'set': {'power_save': after}}) == {}
+        assert request(config) == dict(cfg, power_save=after)
+    for before, after, status in ((0, 2, 409), (1, -1, 400), (3, 2, 400), (1, 3, 400),
+                                  (1, 1.5, 400), (1, '2', 400), (1, True, 400), (None, 2, 400)):
+        request(config, {'base': {'brightness': cfg['brightness'], 'power_save': before},
+                         'set': {'brightness': 17, 'power_save': after}}, status)
+        assert request(config) == cfg  # A later stale or invalid field rolls back the whole patch.
+    print('PASS  HTTP power-save modes, validation and stale settings', flush=True)
 
     for path, key, before in ((config, 'watch', cfg), (portfolio, 'items', pf)):
         after = dict(before, **{key: list(reversed(before[key]))})

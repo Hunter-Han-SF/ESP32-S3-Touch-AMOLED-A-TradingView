@@ -50,9 +50,9 @@ static void round_depth_area(lv_event_t *e) {
 }
 
 void host_use_panel_strips(void) {
-    /* Match board_display.c's two ten-row RGB565 buffers and pixel-pair alignment. */
+    /* Use the panel's two twenty-row RGB565 buffers and pixel-pair alignment. */
     lv_display_t *d = lv_display_get_default();
-    lv_display_set_buffers(d, draw, draw + 480 * 10, 480 * 10 * sizeof(draw[0]), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(d, draw, draw + 480 * 20, 480 * 20 * sizeof(draw[0]), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_add_event_cb(d, round_depth_area, LV_EVENT_INVALIDATE_AREA, NULL);
 }
 
@@ -87,8 +87,11 @@ void host_init(void) {
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer, read_pointer);
 }
+bool host_ui_parked;
+
 void pump(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 5) {
+        if (host_ui_parked) break;
         lv_tick_inc(5);
         lv_timer_handler();
     }

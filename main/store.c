@@ -25,17 +25,23 @@ const security_t dash_indices[3] = {
  * ended at col_mode and at the old struct's trailing padding respectively. */
 enum { OLD_LIST = 20, OLD_CFG = 1644, OLD_POS_MODES = 2107, OLD_POS_PADDED = 2112,
        OLD_QUOTES_WATCH = 23, OLD_QUOTES_UNION = 43 };
-#define CFG_TAIL (sizeof(dash_config_t) - offsetof(dash_config_t, count))
+/* The persisted config ends after source_mode. Its three former padding bytes
+ * after count now hold the format tag, power-save mode and a check byte. */
+#define CFG_SIZE offsetof(dash_config_t, power_save)
+#define CFG_TAIL (CFG_SIZE - offsetof(dash_config_t, count))
+#define CFG_PREF (offsetof(dash_config_t, count) + 1)
+enum { CFG_PREF_TAG = 'P', CFG_PREF_CHECK = 0xa1 };
 #define PF_TAIL (offsetof(dash_portfolio_t, col_mode) + 1 - offsetof(dash_portfolio_t, count))
 _Static_assert(sizeof(security_t) == 80 && sizeof(position_t) == 104 &&
-               CFG_TAIL == 40 && PF_TAIL == 19 && sizeof(quote_t) == 256 &&
+               offsetof(dash_config_t, watch) == 4 && CFG_SIZE == 4 + DASH_WATCH_MAX * 80 + 40 &&
+               offsetof(dash_config_t, edge) == CFG_PREF + 3 && CFG_TAIL == 40 &&
+               PF_TAIL == 19 && sizeof(quote_t) == 256 &&
                offsetof(quote_t, price) == 40 && sizeof(time_t) == 8, "v1 storage ABI");
 
 /* The active flash transaction and market cache live in PSRAM. Whole native
  * quote records keep both 64-bit timestamps and all 27 doubles verbatim. */
 #define PF_SIZE (offsetof(dash_portfolio_t, col_mode) + 1)
 typedef union {
-    dash_config_t cfg;
     dash_portfolio_t pf;
     uint8_t bytes[1 + DASH_QUOTES_MAX * sizeof(quote_t)];
 } store_io_t;
@@ -67,8 +73,8 @@ static bool valid_config(const dash_config_t *c)
 {
     if (c->count > DASH_WATCH_MAX || (unsigned)c->mode > MODE_EDGE_PAGES ||
         (unsigned)c->edge > EDGE_BOTTOM || (unsigned)c->source_mode > SOURCE_SINA ||
-        c->brightness < 1 || c->brightness > 100 || c->sleep_sec > 3600 ||
-        !dash_refresh_valid(c->refresh_sec) || !valid_flag(&c->green_up) ||
+        (unsigned)c->power_save > POWER_SAVE_OFF || c->brightness < 1 || c->brightness > 100 ||
+        c->sleep_sec > 3600 || !dash_refresh_valid(c->refresh_sec) || !valid_flag(&c->green_up) ||
         !valid_flag(&c->sort_by_change) || !valid_flag(&c->dim_clock)) return false;
     for (size_t i = 0; i < 4; ++i) {
         if ((unsigned)c->edge_page[i] > PAGE_PORTFOLIO) return false;
@@ -163,7 +169,7 @@ static unsigned active_bank(enum store_key key) { return (selected_banks >> key)
  * payload has exactly one BLOB_DATA. No two chunks ever share the same key.
  * Distinct names for the two banks also prevent old/new chunk collisions. */
 enum { PART_BYTES = 384 };
-static const size_t max_bytes[KEY_COUNT] = {sizeof(dash_config_t), PF_SIZE, sizeof(((store_io_t *)0)->bytes)};
+static const size_t max_bytes[KEY_COUNT] = {CFG_SIZE, PF_SIZE, sizeof(((store_io_t *)0)->bytes)};
 
 static void part_key(char name[6], enum store_key key, unsigned bank, size_t part)
 {
@@ -311,8 +317,9 @@ static esp_err_t read_blob(nvs_handle_t nvs, const char *key, void *data, size_t
     return err;
 }
 
-static esp_err_t read_bank(nvs_handle_t h, enum store_key key, size_t *len)
+static esp_err_t read_bank(nvs_handle_t h, enum store_key key, size_t *len, bool *segmented)
 {
+    if (segmented) *segmented = false;
     size_t limit = *len;
     unsigned bank = active_bank(key);
     uint8_t *bytes = store->io.bytes;
@@ -330,16 +337,23 @@ static esp_err_t read_bank(nvs_handle_t h, enum store_key key, size_t *len)
         if (err != ESP_OK || got != n) return err;
     }
     *len = size;
+    if (segmented) *segmented = true;
     return ESP_OK;
 }
 
-static bool decode_config(size_t len)
+static bool decode_config(size_t len, bool segmented)
 {
     dash_config_t *cfg = &store->config;
-    if (len == sizeof(*cfg)) {
-        *cfg = store->io.cfg;
+    const uint8_t *raw = store->io.bytes;
+    cfg->power_save = POWER_SAVE_AUTO;
+    if (len == CFG_SIZE) {
+        memcpy(cfg, raw, CFG_SIZE);
+        const uint8_t *pref = raw + CFG_PREF;
+        /* All tagged writes are segmented. Raw config blobs can have arbitrary padding. */
+        if (segmented && pref[0] == CFG_PREF_TAG && pref[1] <= POWER_SAVE_OFF && pref[2] == (CFG_PREF_CHECK ^ pref[1]))
+            cfg->power_save = (power_save_mode_t)pref[1];
     } else if (len == OLD_CFG) {
-        const uint8_t *raw = store->io.bytes;
+        /* A 20-entry writer never stored a preference, even if its padding matches the tag. */
         if (raw[1604] > OLD_LIST) return false;
         memcpy(&cfg->revision, raw, 4);
         memcpy(cfg->watch, raw + 4, OLD_LIST * sizeof(security_t));
@@ -402,10 +416,11 @@ static esp_err_t restore(nvs_handle_t nvs)
     if (err == ESP_ERR_NVS_NOT_FOUND) selected_banks = 0; /* pre-bank firmware */
     else if (err != ESP_OK) return err;
     if (selected_banks >= (1u << KEY_COUNT)) return ESP_ERR_INVALID_STATE;
-    size_t len = sizeof(store->io.cfg);
-    err = read_bank(nvs, CFG, &len);
+    size_t len = CFG_SIZE;
+    bool segmented;
+    err = read_bank(nvs, CFG, &len, &segmented);
     if (err != ESP_OK) return err;
-    if (!decode_config(len)) {
+    if (!decode_config(len, segmented)) {
         dash_config_t *cfg = &store->config;
         memset(cfg, 0, sizeof(*cfg));
         cfg->revision = 1;
@@ -414,16 +429,17 @@ static esp_err_t restore(nvs_handle_t nvs)
         cfg->refresh_sec = 5;
         cfg->sleep_sec = 120;
         cfg->brightness = 65;
+        cfg->power_save = POWER_SAVE_AUTO;
     }
     len = sizeof(store->io.pf);
-    err = read_bank(nvs, POS, &len);
+    err = read_bank(nvs, POS, &len, NULL);
     if (err != ESP_OK) return err;
     if (!decode_portfolio(len)) {
         memset(&store->portfolio, 0, sizeof(store->portfolio));
         store->portfolio.revision = 1;
     }
     len = sizeof(store->io.bytes);
-    err = read_bank(nvs, QUOTES, &len);
+    err = read_bank(nvs, QUOTES, &len, NULL);
     if (err == ESP_OK) {
         decode_quotes(len);
         cleanup_mask = (1u << KEY_COUNT) - 1;
@@ -473,6 +489,14 @@ orientation_mode_t dash_orientation_mode(void)
     return mode;
 }
 
+power_save_mode_t dash_power_save_mode(void)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    power_save_mode_t mode = store->config.power_save;
+    xSemaphoreGive(mutex);
+    return mode;
+}
+
 void dash_store_revisions(uint32_t *config_revision, uint32_t *portfolio_revision)
 {
     xSemaphoreTake(mutex, portMAX_DELAY);
@@ -492,9 +516,13 @@ esp_err_t dash_config_replace(const dash_config_t *expected, const dash_config_t
     uint32_t revision = store->config.revision + 1;
     esp_err_t err = checkpoint_before_add(cfg, &store->portfolio);
     if (err == ESP_OK) {
-        store->io.cfg = *cfg;
-        store->io.cfg.revision = revision;
-        err = save_blob(CFG, &store->io.cfg, sizeof(store->io.cfg));
+        uint8_t *raw = store->io.bytes;
+        memcpy(raw, cfg, CFG_SIZE);
+        memcpy(raw, &revision, sizeof(revision));
+        raw[CFG_PREF] = CFG_PREF_TAG;
+        raw[CFG_PREF + 1] = (uint8_t)cfg->power_save;
+        raw[CFG_PREF + 2] = CFG_PREF_CHECK ^ raw[CFG_PREF + 1];
+        err = save_blob(CFG, raw, CFG_SIZE);
     }
     if (err == ESP_OK) {
         xSemaphoreTake(mutex, portMAX_DELAY);

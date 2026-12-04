@@ -198,6 +198,7 @@ static dash_config_t config_at(int tick) {
     cfg.refresh_sec = 3;
     cfg.sleep_sec = 120;
     cfg.brightness = 1 + tick % 100;
+    cfg.power_save = static_cast<power_save_mode_t>(tick % 3);
     cfg.green_up = cfg.dim_clock = cfg.sort_by_change = true;
     for (int i = 0; i < DASH_WATCH_MAX; ++i) cfg.watch[i] = security(i + 3, tick);
     return cfg;
@@ -251,6 +252,7 @@ static void verify_reboot(int tick) {
     auto b = portfolio_at(tick);
     CHECK(cfg.brightness == a.brightness && cfg.count == DASH_WATCH_MAX && pf.count == DASH_POS_MAX && pf.cash_cent == b.cash_cent);
     CHECK(cfg.mode == a.mode && !std::memcmp(cfg.edge_page, a.edge_page, sizeof(cfg.edge_page)));
+    CHECK(cfg.power_save == a.power_save && dash_power_save_mode() == a.power_save);
     CHECK(pf.privacy_mask && pf.sort_mode == 3 && pf.col_mode == 2);
     for (int i = 0; i < DASH_WATCH_MAX; ++i) {
         CHECK(!std::memcmp(&cfg.watch[i], &a.watch[i], sizeof(security_t)));

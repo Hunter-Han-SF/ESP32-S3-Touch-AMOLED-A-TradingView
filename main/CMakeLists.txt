@@ -4,7 +4,7 @@ idf_component_register(
          "network_portal.c" "store.c" "ui.c" "ui_chart.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES nvs_flash esp_http_client esp_http_server esp_wifi esp_netif esp_event
-                  esp_timer mbedtls json lwip esp_driver_gpio esp_driver_i2c esp_driver_spi esp_system esp_hw_support
+                  esp_timer esp_pm mbedtls json lwip esp_driver_gpio esp_driver_i2c esp_driver_spi esp_system esp_hw_support
                   esp_lcd espressif__esp_lcd_touch espressif__esp_lcd_co5300
     EMBED_TXTFILES "portal.html"
 )

@@ -46,7 +46,7 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
   const get = id => nodes.get(id);
   const link = {on_ap:ap, wifi_configured:true, link:'online', result:'idle', sta:previous, ap:ap ? '192.168.4.1' : '',
     lan_host:host, scan_state:'ready', networks:['工作室 2.4G', '访客']};
-  const cfg = {watch:[], mode:0, edge:0, top:0, left:1, right:2, source:0, sort:0, dim:0, green:0, sleep:0, brightness:90, refresh:10};
+  const cfg = {watch:[], mode:0, edge:0, top:0, left:1, right:2, source:0, sort:0, dim:0, power_save:0, green:0, sleep:0, brightness:90, refresh:10};
   const pf = {items:[], cash_cent:0, privacy:0};
   const location = {hash, pathname:'/', replace:url => destinations.push(url)};
   const clock = class extends Date { static now() { return now; } };
@@ -87,7 +87,7 @@ function page({ap = true, hash = '', hidden = false, handle} = {}) {
     }});
   vm.runInContext(script, context);
   const event = (id, type, submitter, target = get(id)) => get(id).events[type]({preventDefault() {}, submitter, target});
-  return {get, link, requests, destinations, event,
+  return {get, link, cfg, requests, destinations, event,
     hide(hidden) { context.document.hidden = hidden; docEvents.visibilitychange(); },
     pair:() => event('pairForm','submit'),
     async tick(ms) { const pair = [...timers].find(([,v]) => v.ms === ms); assert.ok(pair, `timer ${ms}`); timers.delete(pair[0]); await pair[1].fn(); await flush(); },
@@ -160,6 +160,30 @@ test('all five refresh intervals can be saved and read back', async () => {
     await p.event('reloadSettings', 'click');
     assert.equal(Number(refresh.value), to);
   }
+});
+
+test('power-save choices follow dim and use per-field save, conflict and reload', async () => {
+  const p = page({ap:false}); await p.pair();
+  const field = p.get('cfg-power_save'), rows = p.get('fieldsDisplay').children;
+  assert.equal(rows[rows.indexOf(p.get('cfg-dim').parentElement) + 1], field.parentElement);
+  assert.equal(field.parentElement.firstElementChild.textContent, '省电模式');
+  assert.deepEqual(field.children.map(opt => [Number(opt.value), opt.text]),
+    [[0, '自动（仅电池供电时）'], [1, '开启'], [2, '关闭']]);
+  assert.equal(Number(field.value), 0);
+  for (const [from, to] of [[0, 1], [1, 2], [2, 0]]) {
+    field.value = String(to);
+    await p.event('configForm', 'submit');
+    assert.deepEqual(p.requests.at(-1).body, {base:{power_save:from}, set:{power_save:to}});
+    await p.event('reloadSettings', 'click');
+    assert.equal(Number(field.value), to);
+  }
+  p.cfg.power_save = 2; // Another client changes this field after the phone's last read.
+  field.value = '1';
+  await p.event('configForm', 'submit');
+  assert.match(p.get('configMsg').textContent, /已被修改/);
+  assert.equal(field.value, '1');
+  await p.event('reloadSettings', 'click');
+  assert.equal(Number(field.value), 2);
 });
 
 function fillSecurity(p, {symbol, kind, name}) {
