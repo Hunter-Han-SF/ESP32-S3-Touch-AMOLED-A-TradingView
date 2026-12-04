@@ -2,10 +2,10 @@
 static const char *const map_rows[] = {"按键在上时", "按键在左时", "按键在右时"};
 
 static void check_settings(orientation_mode_t mode) {
-    static const char *const display[][8] = {
-        [MODE_FIXED] = {"摆放模式", "固定方向", "亮度", "自动熄屏", "低亮时钟"},
-        [MODE_ROTATE] = {"摆放模式", "亮度", "自动熄屏", "低亮时钟"},
-        [MODE_EDGE_PAGES] = {"摆放模式", "按键在上时", "按键在左时", "按键在右时", "亮度", "自动熄屏", "低亮时钟"},
+    static const char *const display[][9] = {
+        [MODE_FIXED] = {"摆放模式", "固定方向", "亮度", "自动熄屏", "低亮时钟", "省电模式"},
+        [MODE_ROTATE] = {"摆放模式", "亮度", "自动熄屏", "低亮时钟", "省电模式"},
+        [MODE_EDGE_PAGES] = {"摆放模式", "按键在上时", "按键在左时", "按键在右时", "亮度", "自动熄屏", "低亮时钟", "省电模式"},
     };
     static const char *const connection[] = {"手机管理", "九点触控", NULL};
     static const char *const market[] = {"快照数据源", "刷新间隔", "涨跌颜色", "自选排序", NULL};

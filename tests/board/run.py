@@ -1,4 +1,4 @@
-"""Exercise orientation, touch coordinates and key timing on the host."""
+"""Exercise board orientation, touch coordinates, GPIO timing and dark-screen policy."""
 import os
 from pathlib import Path
 import subprocess

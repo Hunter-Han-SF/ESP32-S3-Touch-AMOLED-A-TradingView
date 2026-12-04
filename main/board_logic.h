@@ -1,7 +1,20 @@
 #pragma once
 
 #include <math.h>
-#include "dashboard.h"
+#include "board.h"
+
+typedef enum {
+    BOARD_UI_RUNNING, BOARD_PARKED_UNKNOWN, BOARD_PARKED_USB, BOARD_PARKED_BATTERY, BOARD_RESUME_PENDING,
+} board_park_t;
+
+static inline board_park_t board_park_target(bool saver, uint32_t screen, bool pwr_key,
+                                             bool valid, const board_power_t *p)
+{
+    if (!saver || !screen || (screen & 1) || !pwr_key) return BOARD_UI_RUNNING;
+    if (valid && p && p->usb) return BOARD_PARKED_USB;
+    if (valid && p && p->battery) return BOARD_PARKED_BATTERY;
+    return BOARD_PARKED_UNKNOWN;
+}
 
 /* The 05_LVGL_Widgets demo treats +Y as upright and +X as LV_DISP_ROT_270.
  * In the upright case the keys are above the display and USB is below it.
@@ -86,6 +99,15 @@ static inline bool board_pose_sample(board_pose_t *s, uint32_t now_ms,
     return false;
 }
 
+enum { BOARD_DEBOUNCE_MS = 25, BOARD_LONG_PRESS_MS = 600 };
+
+/* All scheduled intervals are shorter than half the 32-bit clock period. */
+static inline uint32_t board_due_in(uint32_t now, uint32_t deadline)
+{
+    int32_t remaining = (int32_t)(deadline - now);
+    return remaining > 0 ? (uint32_t)remaining : 0;
+}
+
 typedef struct {
     uint32_t changed_ms, pressed_ms;
     bool raw, pressed, long_sent;
@@ -99,18 +121,56 @@ static inline board_key_event_t board_key_sample(board_key_t *key, bool down, ui
         key->raw = down;
         key->changed_ms = now_ms;
     }
-    if (key->pressed != down && now_ms - key->changed_ms >= 25) {
+    if (key->pressed != down && now_ms - key->changed_ms >= BOARD_DEBOUNCE_MS) {
         key->pressed = down;
         if (!down) {
             if (key->long_sent) return BOARD_KEY_IDLE;
-            return key->changed_ms - key->pressed_ms >= 600 ? BOARD_KEY_LONG : BOARD_KEY_SHORT;
+            return key->changed_ms - key->pressed_ms >= BOARD_LONG_PRESS_MS ? BOARD_KEY_LONG : BOARD_KEY_SHORT;
         }
         key->pressed_ms = key->changed_ms;
         key->long_sent = false;
     }
-    if (down && key->pressed && !key->long_sent && now_ms - key->pressed_ms >= 600) {
+    if (down && key->pressed && !key->long_sent && now_ms - key->pressed_ms >= BOARD_LONG_PRESS_MS) {
         key->long_sent = true;
         return BOARD_KEY_LONG;
     }
     return BOARD_KEY_IDLE;
+}
+
+/* An edge can sit in the queue through a busy render. Complete any deadline
+ * on the previous level at its captured time before accepting the new level. */
+static inline board_key_event_t board_key_edge(board_key_t *key, bool down, uint32_t now_ms)
+{
+    board_key_event_t previous = board_key_sample(key, key->raw, now_ms);
+    board_key_event_t current = board_key_sample(key, down, now_ms);
+    return previous != BOARD_KEY_IDLE ? previous : current;
+}
+
+static inline uint32_t board_key_due_in(const board_key_t *key, uint32_t now_ms)
+{
+    if (key->raw != key->pressed) return board_due_in(now_ms, key->changed_ms + BOARD_DEBOUNCE_MS);
+    if (key->pressed && !key->long_sent) return board_due_in(now_ms, key->pressed_ms + BOARD_LONG_PRESS_MS);
+    return UINT32_MAX;
+}
+
+/* A key already down when sampling starts must first debounce a release. */
+static inline void board_key_sync(board_key_t *key, bool down, uint32_t now_ms)
+{
+    *key = (board_key_t){.raw = down, .pressed = down, .long_sent = down,
+                         .changed_ms = now_ms, .pressed_ms = now_ms};
+}
+
+typedef struct { board_key_t key; uint32_t epoch; } board_key_stream_t;
+
+static inline board_key_event_t board_key_input_edge(board_key_stream_t *s, bool down, uint32_t at_ms,
+                                                      uint32_t edge_epoch, uint32_t screen_epoch)
+{
+    if (!(edge_epoch & 1) || edge_epoch != screen_epoch) return BOARD_KEY_IDLE;
+    if (s->epoch != edge_epoch) {
+        /* The first rising edge releases a key held across sleep. A falling
+         * edge establishes a fresh press in this screen epoch. */
+        board_key_sync(&s->key, !down, at_ms);
+        s->epoch = edge_epoch;
+    }
+    return board_key_edge(&s->key, down, at_ms);
 }

@@ -120,6 +120,11 @@ window.BOARD_DESIGN = {
       "group": 0
     },
     {
+      "id": "power_save",
+      "label": "省电模式",
+      "group": 0
+    },
+    {
       "id": "pair",
       "label": "手机管理",
       "group": 1

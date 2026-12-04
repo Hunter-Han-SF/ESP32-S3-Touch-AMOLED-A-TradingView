@@ -13,6 +13,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 
 LV_FONT_DECLARE(dash_font);
@@ -56,7 +57,7 @@ static const char *const kinds[] = {"股票", "指数", "ETF", "转债"};
 static const char *const weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
 
 typedef enum { M_NONE, M_PAIR, M_MODE, M_EDGE, M_CONFIRM, M_MAP_TOP, M_MAP_LEFT,
-    M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_SORT, M_TEST, M_FIRST_SETUP } menu_t;
+    M_MAP_RIGHT, M_SOURCE, M_REFRESH, M_COLOR, M_BRIGHT, M_SLEEP, M_DIM, M_POWER_SAVE, M_SORT, M_TEST, M_FIRST_SETUP } menu_t;
 enum { PF_SORT_MV, PF_SORT_PNL, PF_SORT_DAY, PF_SORT_MANUAL, PF_SORT_COUNT };
 enum { PF_COL_PNL, PF_COL_DAY, PF_COL_VAL, PF_COL_COUNT };
 enum { LIST_ROW_STEP = 64, WATCH_LIST_Y = 48, PF_LIST_Y = 156, PF_ROW_H = 60,
@@ -131,7 +132,7 @@ typedef struct {
     security_t selected;
     key_edge_t edge, pending_edge, preview_from;
     bool awake, touched, block_touch, pending, may_map, auto_home;
-    bool refresh_due, scroll_restore, wake_edge, edge_touched, first_wifi_notice, heat_page, marker_fading;
+    bool refresh_due, page_rebuilt, scroll_restore, wake_edge, edge_touched, first_wifi_notice, heat_page, marker_fading;
     bool pf_dirty, pf_preopen, pf_waiting, pf_no_quotes;
     uint32_t active_tick, release_tick, refresh_tick, preview_tick, message_tick, market_page_tick, pf_wait_tick;
     uint64_t pf_quote_gen;
@@ -157,20 +158,34 @@ typedef struct {
 } ui_t;
 static ui_t *u;
 
-/* The board worker can run before the display has mounted. This bounded FIFO
- * has static lifetime; the producer never enters LVGL or dereferences u. */
+/* Input can arrive before the first page mounts. The timer and worker below
+ * are published under the adapter lock; the FIFO also covers early input. */
 typedef struct { board_action_t action; key_edge_t edge; } input_t;
 static input_t fifo[32];
-static unsigned rd, used;
+static unsigned rd, used, overflow_power;
+static lv_timer_t *input_timer;
+static TaskHandle_t ui_worker;
 static portMUX_TYPE input_lock = portMUX_INITIALIZER_UNLOCKED;
 
 void dash_ui_input(board_action_t action, key_edge_t edge)
 {
+    /* Called from task context. Serialize enqueue/resume with the worker's
+     * last empty-queue check before it parks. A single PWR press must wake it. */
+    bool locked = esp_lv_adapter_lock(-1) == ESP_OK;
     portENTER_CRITICAL(&input_lock);
     unsigned last = (rd + used + 31) % 32;
     if (action == INPUT_EDGE && used && fifo[last].action == INPUT_EDGE) fifo[last].edge = edge;
     else if (used < 32) { fifo[(rd + used++) % 32] = (input_t){action, edge}; }
+    else if (action == INPUT_POWER) ++overflow_power;
     portEXIT_CRITICAL(&input_lock);
+    if (locked) {
+        if (input_timer) {
+            if (action == INPUT_POWER) dash_board_ui_resume();
+            lv_timer_ready(input_timer);
+            if (ui_worker) xTaskNotifyGive(ui_worker);
+        }
+        esp_lv_adapter_unlock();
+    }
 }
 
 static bool take_input(input_t *out)
@@ -178,6 +193,7 @@ static bool take_input(input_t *out)
     portENTER_CRITICAL(&input_lock);
     bool have = used != 0;
     if (have) { *out = fifo[rd]; rd = (rd + 1) % 32; --used; }
+    else if (overflow_power) { --overflow_power; *out = (input_t){INPUT_POWER, EDGE_TOP}; have = true; }
     portEXIT_CRITICAL(&input_lock);
     return have;
 }
@@ -217,20 +233,26 @@ static void set_bar_geom(lv_obj_t *o, int x, int w)
     if (lv_obj_get_width(o) != w) lv_obj_set_width(o, w);
 }
 
-static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, unsigned fill, int action)
+static lv_obj_t *container(lv_obj_t *parent, int x, int y, int w, int h, int action)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_set_pos(o, x, y);
     lv_obj_set_size(o, w, h);
-    lv_obj_set_style_bg_color(o, lv_color_hex(fill), 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(o, fill ? 9 : 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     if (action) {
         lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_user_data(o, (void *)(intptr_t)action);
     }
+    return o;
+}
+
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, unsigned fill, int action)
+{
+    lv_obj_t *o = container(parent, x, y, w, h, action);
+    lv_obj_set_style_bg_color(o, lv_color_hex(fill), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, fill ? 9 : 0, 0);
     return o;
 }
 
@@ -412,6 +434,9 @@ static void subscription(void)
 static void screen_power(void)
 {
     uint8_t b = u->cfg.brightness;
+    board_power_t power;
+    bool valid = dash_board_power(&power);
+    if (b > 35 && board_power_saver_active(u->cfg.power_save, valid, &power)) b = 35;
     if (u->page == PAGE_CLOCK && !u->menu && u->cfg.dim_clock && b > 12) b = 12;
     dash_board_screen(u->awake, b);
 }
@@ -1678,6 +1703,7 @@ static int setting_value(menu_t m, const dash_config_t *cfg)
     case M_BRIGHT: return cfg->brightness;
     case M_SLEEP: return cfg->sleep_sec;
     case M_DIM: return cfg->dim_clock;
+    case M_POWER_SAVE: return cfg->power_save;
     case M_SORT: return cfg->sort_by_change;
     default: return 0;
     }
@@ -1696,6 +1722,11 @@ static void option_text(char *out, size_t cap, menu_t m, int v)
     case M_BRIGHT: snprintf(out, cap, "%d%%", v); return;
     case M_SLEEP: if (v) { snprintf(out, cap, "%d 秒", v); return; } s = "常亮"; break;
     case M_DIM: s = v ? "开启" : "关闭"; break;
+    case M_POWER_SAVE: {
+        static const char *const names[] = {[POWER_SAVE_AUTO] = "自动（电池供电）", [POWER_SAVE_ON] = "开启", [POWER_SAVE_OFF] = "关闭"};
+        s = names[v];
+        break;
+    }
     case M_SORT: s = v ? "涨幅降序" : "手动顺序"; break;
     default: break;
     }
@@ -1705,7 +1736,7 @@ static void option_text(char *out, size_t cap, menu_t m, int v)
 static int option_count(menu_t m)
 {
     switch (m) {
-    case M_MODE: case M_SOURCE: return 3;
+    case M_MODE: case M_SOURCE: case M_POWER_SAVE: return 3;
     case M_MAP_TOP: case M_MAP_LEFT: case M_MAP_RIGHT: case M_EDGE: return 4;
     case M_REFRESH: return DASH_REFRESH_COUNT;
     case M_BRIGHT: return 5;
@@ -1737,8 +1768,7 @@ static void settings_page(void)
         for (size_t i = 0; i < sizeof(settings_rows) / sizeof(settings_rows[0]); ++i) {
             menu_t m = settings_rows[i].menu;
             if (settings_rows[i].group != (int)g || !mode_allows_menu(m, u->cfg.mode)) continue;
-            lv_obj_t *row = box(panel, 0, height, WIDTH, D_SETTINGS_ROW_H, BG, m == M_PAIR ? A_PAIR : A_MENU + m);
-            lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+            lv_obj_t *row = container(panel, 0, height, WIDTH, D_SETTINGS_ROW_H, m == M_PAIR ? A_PAIR : A_MENU + m);
             label(row, 14, 11, 180, menu_names[m], D_FG);
             char val[48];
             option_text(val, sizeof(val), m, setting_value(m, &u->cfg));
@@ -1895,6 +1925,7 @@ static bool save_option(menu_t m, int val)
         case M_BRIGHT: u->edit.brightness = val; break;
         case M_SLEEP: u->edit.sleep_sec = val; break;
         case M_DIM: u->edit.dim_clock = val; break;
+        case M_POWER_SAVE: u->edit.power_save = val; break;
         case M_SORT: u->edit.sort_by_change = val; break;
         default: return false;
         }
@@ -2166,10 +2197,10 @@ static void refresh_visible(void)
 
 static void navigation_bar(void)
 {
-    lv_obj_t *footer = box(u->frame, D_BODY_X, D_FOOTER_Y, WIDTH, D_FOOTER_H, BG, A_NONE);
+    lv_obj_t *footer = container(u->frame, D_BODY_X, D_FOOTER_Y, WIDTH, D_FOOTER_H, A_NONE);
     for (int i = 0; i < DASH_TOP_PAGES; ++i) {
         bool selected = i == (int)u->page;
-        lv_obj_t *nav = box(footer, i * 86, 0, 80, D_FOOTER_H, BG, A_NAV + i);
+        lv_obj_t *nav = container(footer, i * 86, 0, 80, D_FOOTER_H, A_NAV + i);
         lv_obj_t *name = label(nav, 0, 6, 80, pages[i], selected ? D_AMBER : D_MUTED);
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
         if (selected) box(nav, 28, D_FOOTER_H - 5, 24, 2, D_AMBER, A_NONE);
@@ -2179,11 +2210,12 @@ static void navigation_bar(void)
 static void render_page(void)
 {
     if (u->watch_view_count && (u->page != PAGE_WATCH || u->menu)) watch_viewport();
+    u->page_rebuilt = true;
     lv_obj_clean(u->frame);
     memset(&u->w, 0, sizeof(u->w));
     widgets_t *w = &u->w;
     if (u->menu == M_FIRST_SETUP) {
-        w->body = box(u->frame, D_BODY_X, D_BODY_Y, WIDTH, D_DETAIL_BOTTOM - D_BODY_Y, BG, A_NONE);
+        w->body = container(u->frame, D_BODY_X, D_BODY_Y, WIDTH, D_DETAIL_BOTTOM - D_BODY_Y, A_NONE);
         pairing_page();
         pairing_update();
         return;
@@ -2234,7 +2266,7 @@ static void render_page(void)
         lv_obj_set_style_text_align(retry, LV_TEXT_ALIGN_CENTER, 0);
         visible(w->pf_retry, false);
     }
-    w->body = box(u->frame, D_BODY_X, D_BODY_Y, WIDTH, back_button ? D_DETAIL_BOTTOM - D_BODY_Y : D_BODY_H, BG, A_NONE);
+    w->body = container(u->frame, D_BODY_X, D_BODY_Y, WIDTH, back_button ? D_DETAIL_BOTTOM - D_BODY_Y : D_BODY_H, A_NONE);
     lv_obj_set_scroll_dir(w->body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(w->body, LV_SCROLLBAR_MODE_OFF);
     if (!back_button) navigation_bar();
@@ -2404,6 +2436,7 @@ static void pointer_event(lv_event_t *e)
                 u->tap_action = dy < 0 ? A_SHOW_HEAT : A_SHOW_INDEX;
         }
     }
+    if (u->tap_action) lv_timer_ready(input_timer);
     if (u->gesture == TOUCH_PROBE) ui_chart_release(u->chart);
     u->touched = false;
     u->release_tick = lv_tick_get();
@@ -2425,6 +2458,7 @@ static void set_power(bool on)
     u->touched = false;
     u->pending = false;
     u->block_touch = on;
+    if (on) sync_config();  /* Apply phone edits while the panel is still dark. */
     u->wake_edge = on && u->cfg.mode != MODE_FIXED;
     u->awake = on;
     u->active_tick = u->release_tick = lv_tick_get();
@@ -2435,6 +2469,7 @@ static void set_power(bool on)
             sync_portfolio();  /* A phone can enable privacy while the display is dark. */
             refresh_visible();
             lv_refr_now(lv_display_get_default());
+            u->page_rebuilt = false;
         }
         u->refresh_due = true;
         if (u->menu != M_FIRST_SETUP) dash_data_refresh();
@@ -2560,9 +2595,8 @@ static void sync_store(void)
     if (portfolio_rev != u->pf.revision) sync_portfolio();
 }
 
-static void timer_cb(lv_timer_t *timer)
+static void update_ui(void)
 {
-    (void)timer;
     if (u->tap_action) { int a = u->tap_action; u->tap_action = 0; activate(a); }
     input_t ev;
     while (take_input(&ev)) board_event(ev);
@@ -2591,6 +2625,7 @@ static void timer_cb(lv_timer_t *timer)
     u->refresh_tick = lv_tick_get();
     dash_network_status(&u->net);
     sync_store();
+    screen_power(); /* The board's USB/battery snapshot can change without a settings revision. */
     if (u->first_wifi_notice && u->net.wifi_configured && u->net.online && !u->net.setup_ap) {
         u->first_wifi_notice = false;
         notify("Wi-Fi 已连接");
@@ -2612,6 +2647,19 @@ static void timer_cb(lv_timer_t *timer)
     refresh_visible();
 }
 
+static void timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!ui_worker) ui_worker = xTaskGetCurrentTaskHandle();
+    update_ui();
+    if (!u->awake) {
+        dash_board_ui_idle();
+    } else if (u->page_rebuilt) {
+        u->page_rebuilt = false;
+        lv_refr_now(lv_display_get_default());
+    }
+}
+
 esp_err_t dash_ui_start(void)
 {
     if (u) return ESP_ERR_INVALID_STATE;
@@ -2627,6 +2675,7 @@ esp_err_t dash_ui_start(void)
     }
     lv_timer_t *timer = lv_timer_create(timer_cb, 30, NULL);
     if (!timer) { esp_lv_adapter_unlock(); ui_chart_destroy(state->chart); heap_caps_free(state); return ESP_ERR_NO_MEM; }
+    input_timer = timer;
     u = state;
     dash_config_get(&u->cfg);
     dash_portfolio_get(&u->pf);
@@ -2646,13 +2695,13 @@ esp_err_t dash_ui_start(void)
     u->frame = box(u->screen, 0, 0, 480, 480, BG, A_NONE);
     subscription();
     render_page();
-    u->surface = box(u->screen, 0, 0, 480, 480, BG, A_NONE);
-    lv_obj_set_style_bg_opa(u->surface, LV_OPA_TRANSP, 0);
+    u->surface = container(u->screen, 0, 0, 480, 480, A_NONE);
     lv_obj_add_flag(u->surface, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(u->surface, pointer_event, LV_EVENT_ALL, NULL);
     dash_board_orientation(u->edge);
     /* The panel starts dark. Submit the first page before raising brightness. */
     lv_refr_now(display);
+    u->page_rebuilt = false;
     screen_power();
     esp_lv_adapter_unlock();
     return ESP_OK;

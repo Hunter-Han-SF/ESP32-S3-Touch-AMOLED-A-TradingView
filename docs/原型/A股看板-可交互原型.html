@@ -1005,7 +1005,7 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   var heatSelection = null, heatRetryTimer, heatTimer, indicatorTimer;
   var settingsScroll = 0, touchTarget = 0, setupAP = false, savedTimer;
   var lanAddress = h.t === '0' ? '10.0.0.7' : '192.168.1.23';
-  var prefs = { source: '自动切换', refresh: 5, color: '红涨绿跌', bright: 65, sleep: 120, dim: false, sort: '手动顺序' };
+  var prefs = { source: '自动切换', refresh: 5, color: '红涨绿跌', bright: 65, sleep: 120, dim: false, power_save: '自动（电池供电）', sort: '手动顺序' };
   if (S.state === 'loading') quoteIndex = null;
   var VIEWS = {};
   PAGES.forEach(function (p) { VIEWS[p] = $('.asb-page[data-page="' + p + '"]', root); });
@@ -1278,7 +1278,8 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   var choices = {
     mode: ['fixed', 'auto', 'edge'], edge: ['top', 'left', 'right', 'bottom'],
     source: ['自动切换', '腾讯', '新浪'], refresh: [1, 3, 5, 10, 30], color: ['红涨绿跌', '绿涨红跌'],
-    bright: [12, 35, 65, 85, 100], sleep: [30, 60, 120, 300, 600, 0], dim: [false, true], sort: ['手动顺序', '涨幅降序']
+    bright: [12, 35, 65, 85, 100], sleep: [30, 60, 120, 300, 600, 0], dim: [false, true],
+    power_save: ['自动（电池供电）', '开启', '关闭'], sort: ['手动顺序', '涨幅降序']
   };
   var quoteTimer, sleepTimer, previewDeadline = 0;
   function isMap(id) { return id.startsWith('map_'); }
@@ -1356,8 +1357,9 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   }
   function applyPreferences() {
     root.dataset.colorMode = prefs.color === '红涨绿跌' ? 'red-up' : 'green-up';
-    root.dataset.brightness = prefs.bright + '%'; root.dataset.dimClock = String(prefs.dim);
-    root.style.setProperty('--screen-light', String(prefs.bright < 65 ? .36 + .64 * prefs.bright / 65 : 1 + (prefs.bright - 65) / 350));
+    var brightness = prefs.power_save === '开启' ? Math.min(prefs.bright, 35) : prefs.bright;
+    root.dataset.brightness = brightness + '%'; root.dataset.dimClock = String(prefs.dim);
+    root.style.setProperty('--screen-light', String(brightness < 65 ? .36 + .64 * brightness / 65 : 1 + (brightness - 65) / 350));
   }
   function chooseSetting(i) {
     var id = S.menu, options = choicesFor(id);

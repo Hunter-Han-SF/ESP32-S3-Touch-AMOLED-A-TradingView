@@ -23,6 +23,7 @@
 typedef enum { ASSET_STOCK, ASSET_INDEX, ASSET_ETF, ASSET_BOND } asset_kind_t;
 typedef enum { EDGE_TOP, EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM } key_edge_t;
 typedef enum { MODE_FIXED, MODE_ROTATE, MODE_EDGE_PAGES } orientation_mode_t;
+typedef enum { POWER_SAVE_AUTO = 0, POWER_SAVE_ON = 1, POWER_SAVE_OFF = 2 } power_save_mode_t;
 typedef enum { PAGE_CLOCK, PAGE_MARKET, PAGE_WATCH, PAGE_PORTFOLIO, PAGE_SETTINGS, PAGE_DETAIL } page_t;
 typedef enum { PERIOD_MINUTE, PERIOD_DAY, PERIOD_WEEK, PERIOD_MONTH } chart_period_t;
 typedef struct {
@@ -56,6 +57,7 @@ typedef struct {
     uint8_t brightness;
     bool green_up, sort_by_change, dim_clock;
     enum { SOURCE_AUTO, SOURCE_TENCENT, SOURCE_SINA } source_mode;
+    power_save_mode_t power_save;
 } dash_config_t;
 typedef struct {
     char symbol[10], source[12];
@@ -97,6 +99,7 @@ extern const security_t dash_indices[3];
 esp_err_t dash_store_init(void);
 void dash_config_get(dash_config_t *out);
 orientation_mode_t dash_orientation_mode(void);
+power_save_mode_t dash_power_save_mode(void);
 /* Read both revisions under the store lock without copying either list. */
 void dash_store_revisions(uint32_t *config_revision, uint32_t *portfolio_revision);
 esp_err_t dash_config_save(const dash_config_t *cfg);

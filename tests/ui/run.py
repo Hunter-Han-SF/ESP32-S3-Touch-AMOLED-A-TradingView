@@ -37,7 +37,7 @@ def main():
             print(log.read_text(errors='replace')[-8000:])
             result.check_returncode()
         exe = build / 'bin' / ('ui_check.exe' if os.name == 'nt' else 'ui_check')
-        for scenario in ('placement', 'reload', 'direct', 'delayed', 'configured', 'market',
+        for scenario in ('placement', 'reload', 'direct', 'delayed', 'configured', 'power', 'market',
                          'portfolio', 'portfolio-reload', 'portfolio-dates', 'portfolio-detail', 'portfolio-scroll',
                          'portfolio-depth-replay'):
             # Each reload boots a fresh UI process against its preceding scenario's NVS.

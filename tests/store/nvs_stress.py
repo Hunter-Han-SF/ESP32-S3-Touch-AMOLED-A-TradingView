@@ -74,7 +74,9 @@ def main():
             assert original in header, f"revisit 30 vs 40 comparison for {macro}"
             header = header.replace(original, f"#define {macro} 40\n")
         (comparison / "dashboard.h").write_text(header, encoding="utf-8")
-        (comparison / "store.c").write_bytes((MAIN / "store.c").read_bytes())
+        # Keep quoted includes of dashboard.h on the same capacity as the copied store.
+        for name in ("store.c", "portfolio_summary.h"):
+            (comparison / name).write_bytes((MAIN / name).read_bytes())
         binary40 = link_store(comparison, comparison / "store.c")
 
         legacy20_files(build)

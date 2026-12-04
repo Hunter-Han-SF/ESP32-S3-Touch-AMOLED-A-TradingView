@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include "board.h"
 #include "dashboard.h"
 #include "network.h"
 #include "cJSON.h"
@@ -32,7 +33,8 @@ static atomic_int configured; /* -1 restores the real status after the display c
 static atomic_bool io18_down;
 static atomic_int page = ATOMIC_VAR_INIT(-1);
 static atomic_int submitted_page = ATOMIC_VAR_INIT(-1), completed_page = ATOMIC_VAR_INIT(-1);
-static atomic_uint color_done, draw_errors, pressed_samples, next_inputs;
+static atomic_uint color_done, draw_errors, next_inputs;
+static unsigned injected_edges; /* Only the test task drives the virtual input. */
 static esp_lcd_panel_io_color_trans_done_cb_t original_done;
 
 void __real_app_main(void);
@@ -44,10 +46,7 @@ esp_err_t __real_esp_lcd_panel_io_register_event_callbacks(esp_lcd_panel_io_hand
 
 int ashare_test_gpio_get_level(gpio_num_t pin)
 {
-    if (pin == GPIO_NUM_18 && atomic_load(&io18_down)) {
-        atomic_fetch_add(&pressed_samples, 1);
-        return 0;
-    }
+    if (pin == GPIO_NUM_18 && atomic_load(&io18_down)) return 0;
     return gpio_get_level(pin);
 }
 
@@ -114,11 +113,18 @@ static int showing_setup(void)
     return showing;
 }
 
+static void next_edge(bool down)
+{
+    atomic_store(&io18_down, down);
+    board_test_io18_edge(down);
+    ++injected_edges;
+}
+
 static void tap_next(void)
 {
-    atomic_store(&io18_down, true);
+    next_edge(true);
     vTaskDelay(pdMS_TO_TICKS(90));
-    atomic_store(&io18_down, false);
+    next_edge(false);
 }
 
 static bool check_pages(void)
@@ -138,15 +144,15 @@ static bool check_pages(void)
     unsigned worst_ms = 0, start = atomic_load(&color_done), first_input = atomic_load(&next_inputs);
     for (unsigned i = 0; i < 32; ++i) {
         int expected = (atomic_load(&page) + 1) % DASH_TOP_PAGES;
-        unsigned before = atomic_load(&color_done), sampled = atomic_load(&pressed_samples), inputs = atomic_load(&next_inputs);
+        unsigned before = atomic_load(&color_done), edges = injected_edges, inputs = atomic_load(&next_inputs);
         int64_t pressed = esp_timer_get_time();
         tap_next();
         int64_t released = esp_timer_get_time();
         while (atomic_load(&page) != expected || atomic_load(&completed_page) != expected || atomic_load(&color_done) == before) {
             if (esp_timer_get_time() - released >= 1500000) {
-                ESP_LOGE(TAG, "page %u wanted %d got %d, LCD %u -> %u; held %u ms, %u low samples, %u NEXT events",
+                ESP_LOGE(TAG, "page %u wanted %d got %d, LCD %u -> %u; held %u ms, %u injected edges, %u NEXT events",
                          i, expected, atomic_load(&page), before, atomic_load(&color_done),
-                         (unsigned)((released - pressed) / 1000), atomic_load(&pressed_samples) - sampled,
+                         (unsigned)((released - pressed) / 1000), injected_edges - edges,
                          atomic_load(&next_inputs) - inputs);
                 return false;
             }

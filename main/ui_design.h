@@ -76,6 +76,7 @@
     X(M_BRIGHT, 0, "亮度") \
     X(M_SLEEP, 0, "自动熄屏") \
     X(M_DIM, 0, "低亮时钟") \
+    X(M_POWER_SAVE, 0, "省电模式") \
     X(M_PAIR, 1, "手机管理") \
     X(M_TEST, 1, "九点触控") \
     X(M_SOURCE, 2, "快照数据源") \
