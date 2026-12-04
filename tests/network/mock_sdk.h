@@ -161,6 +161,7 @@ esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type);
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *key, char *dst, size_t size);
 int httpd_req_recv(httpd_req_t *r, char *dst, size_t size);
 esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *msg);
+esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ptrdiff_t len);
 int mock_getsockname(int fd, struct sockaddr *addr, socklen_t *len);
 int mock_getpeername(int fd, struct sockaddr *addr, socklen_t *len);
 #define getsockname mock_getsockname
@@ -194,5 +195,13 @@ extern char mock_response[], mock_allow_origin[64], mock_policy[256];
 extern const char *mock_origin, *mock_receipt, *mock_content_type, *mock_response_type;
 int mock_preflight(esp_netif_t *net, const char *host, uint32_t peer, const char *path);
 extern esp_err_t mock_send_result;
+extern const char *mock_accept_encoding, *mock_market_stage;
+extern char mock_content_encoding[16];
+extern bool mock_have_quote;
+extern double mock_quote_price, mock_quote_previous;
+extern time_t mock_quote_asof;
+extern unsigned mock_valuation_copies;
+extern uint64_t mock_valuation_generation;
+extern size_t mock_response_len;
 int mock_request(esp_netif_t *net, const char *host, uint32_t peer, const char *token,
                  const char *path, const char *body);

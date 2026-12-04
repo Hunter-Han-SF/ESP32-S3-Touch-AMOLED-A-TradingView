@@ -372,10 +372,10 @@ static void http_loopback(void)
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     connect_lan();
-    char line[256], path[64], host[64], credential[48], type[48];
+    char line[256], path[64], host[64], credential[48], type[48], encoding[48];
     int length;
     while (fgets(line, sizeof(line), stdin)) {
-        assert(sscanf(line, "%63s %63s %47s %47s %d", path, host, credential, type, &length) == 5);
+        assert(sscanf(line, "%63s %63s %47s %47s %47s %d", path, host, credential, type, encoding, &length) == 6);
         assert(length >= -1 && length <= 65536);
         char *body = NULL;
         if (length >= 0) {
@@ -384,11 +384,12 @@ static void http_loopback(void)
             body[length] = '\0';
         }
         mock_content_type = strcmp(type, "-") ? type : NULL;
+        mock_accept_encoding = strcmp(encoding, "-") ? encoding : NULL;
         int status = mock_request(&mock_sta, host, (old_ip & 0xffffff00) | 50,
                                   strcmp(credential, "-") ? credential : NULL, path, body);
         free(body);
-        size_t size = strlen(mock_response);
-        printf("%d %zu %s\n", status, size, mock_response_type);
+        size_t size = mock_response_len;
+        printf("%d %zu %s %s\n", status, size, mock_content_encoding[0] ? mock_content_encoding : "-", mock_response_type);
         assert(fwrite(mock_response, 1, size, stdout) == size);
         fflush(stdout);
     }
@@ -689,6 +690,94 @@ static void portfolio_preview(void)
     cJSON_Delete(rows);
 }
 
+static double number(const cJSON *obj, const char *key)
+{
+    const cJSON *value = field(obj, key);
+    assert(cJSON_IsNumber(value));
+    return cJSON_GetNumberValue(value);
+}
+
+static void portfolio_summary(void)
+{
+    static const char path[] = "/api/portfolio/summary";
+    request(&mock_sta, path, NULL, NULL, 401);
+    assert(mock_valuation_copies == 0);
+    request(&mock_sta, path, NULL, token, 200);
+    cJSON *json = parse_json(mock_response), *sum = field(json, "summary");
+    assert(number(sum, "count") == 0 && number(sum, "quoted") == 0 && cJSON_IsNull(field(sum, "pnl_bp")));
+    assert(mock_valuation_copies == 1 && cJSON_GetArraySize(field(json, "positions")) == 0);
+    cJSON_Delete(json);
+    mock_utc = 1796176800;
+    mock_market_stage = "连续竞价";
+    mock_have_quote = true;
+    mock_quote_price = 12.16; mock_quote_previous = 12.22; mock_quote_asof = mock_utc;
+    ++mock_valuation_generation;
+    cJSON *rows = cJSON_CreateArray();
+    assert(cJSON_AddItemToArray(rows, holding("sz000001", "平安银行", ASSET_STOCK, 100, 123456)));
+    assert(cJSON_AddItemToArray(rows, holding("sh510300", "沪深三百ETF", ASSET_ETF, 200, -12345)));
+    save_form(rows, (time_t[]){mock_utc, mock_utc});
+    cJSON_Delete(rows);
+    request(&mock_sta, path, NULL, token, 200);
+    json = parse_json(mock_response); sum = field(json, "summary");
+    assert(number(sum, "count") == 2 && number(sum, "quoted") == 2 && number(sum, "asof") == mock_utc);
+    assert(number(sum, "cash_cent") == 0 && number(sum, "market_value_cent") == 364800);
+    assert(number(sum, "pnl_cent") == 266034 && number(sum, "pnl_bp") == 21549);
+    assert(cJSON_IsTrue(field(sum, "estimated")) && cJSON_IsTrue(field(sum, "today_valid")));
+    assert(number(sum, "today_pnl_cent") == -1800 && number(sum, "today_bp") == -49 && cJSON_IsNull(field(sum, "weight_bp")));
+    const cJSON *pos = field(json, "positions"), *r = cJSON_GetArrayItem(pos, 0);
+    assert(!strcmp(cJSON_GetStringValue(field(r, "symbol")), "sz000001") && number(r, "shares") == 100);
+    assert(number(r, "cost_milli") == 123456 && number(r, "pnl_cent") == -1856);
+    assert(number(cJSON_GetArrayItem(pos, 1), "pnl_cent") == 267890);
+    double revision = number(json, "revision");
+    request(&mock_sta, path, NULL, token, 200);
+    expect_json(json);
+    assert(mock_valuation_copies == 2);
+    cJSON_Delete(json);
+    /* A local session transition revalues even when price, book, and generations are stable. */
+    mock_market_stage = "开市前";
+    request(&mock_sta, path, NULL, token, 200);
+    json = parse_json(mock_response); sum = field(json, "summary");
+    assert(number(sum, "today_pnl_cent") == 0 && !cJSON_IsTrue(field(sum, "estimated")));
+    assert(number(json, "revision") == revision && mock_valuation_copies == 2);
+    cJSON_Delete(json);
+    mock_have_quote = false;
+    ++mock_valuation_generation;
+    request(&mock_sta, path, NULL, token, 200);
+    json = parse_json(mock_response); sum = field(json, "summary");
+    assert(number(sum, "quoted") == 0 && !cJSON_IsTrue(field(sum, "today_valid")) && mock_valuation_copies == 3);
+    assert(cJSON_IsNull(field(cJSON_GetArrayItem(field(json, "positions"), 0), "pnl_cent")));
+    cJSON_Delete(json);
+    request(&mock_sta, portfolio_path, "{\"base\":{\"cash_cent\":0},\"set\":{\"cash_cent\":1000}}", token, 200);
+    request(&mock_sta, path, NULL, token, 200);
+    json = parse_json(mock_response);
+    assert(number(json, "revision") != revision && number(field(json, "summary"), "cash_cent") == 1000);
+    assert(mock_valuation_copies == 4);
+    cJSON_Delete(json);
+}
+
+/* The page is served raw, or from the gzip copy when the browser accepts it. */
+static void portal_page(void)
+{
+    extern const char mock_page[] __asm__("_binary_portal_html_start"); /* the mock defines it under its linker name */
+    connect_lan();
+    request(&mock_sta, "/", NULL, NULL, 200);
+    assert(!strcmp(mock_response_type, "text/html; charset=utf-8") && !strcmp(mock_response, mock_page));
+    assert(strstr(mock_policy, "connect-src 'self'") && !strstr(mock_policy, "handoff-ready") && !mock_content_encoding[0]);
+    const char *headers[] = {"br, gzip", "gzip;q=0, br", "xgzip", "GZip;q=0.5", "identity"};
+    const bool packed[] = {true, false, false, true, false};
+    for (size_t i = 0; i < sizeof(packed) / sizeof(packed[0]); ++i) {
+        mock_accept_encoding = headers[i];
+        request(&mock_sta, "/", NULL, NULL, 200);
+        if (packed[i]) {
+            assert(!strcmp(mock_content_encoding, "gzip"));
+            assert(mock_response_len > 10 && !memcmp(mock_response, (unsigned char[]){0x1f, 0x8b, 0x08}, 3));
+        } else {
+            assert(!mock_content_encoding[0] && !strcmp(mock_response, mock_page));
+        }
+    }
+    mock_accept_encoding = NULL;
+}
+
 static void portfolio_api(const char *name)
 {
     connect_lan();
@@ -707,6 +796,7 @@ static void portfolio_api(const char *name)
     else if (!strcmp(name, "portfolio-cas")) portfolio_cas();
     else if (!strcmp(name, "portfolio-storage")) portfolio_storage();
     else if (!strcmp(name, "portfolio-preview")) portfolio_preview();
+    else if (!strcmp(name, "portfolio-summary")) portfolio_summary();
     else assert(false);
 }
 
@@ -888,6 +978,7 @@ int main(int argc, char **argv)
     else if (!strcmp(name, "refresh-api")) refresh_api();
     else if (!strcmp(name, "portal-memory")) portal_memory();
     else if (!strcmp(name, "http-loopback")) http_loopback();
+    else if (!strcmp(name, "portal-page")) portal_page();
     else if (!strncmp(name, "portfolio-", 10)) portfolio_api(name);
     else if (!strcmp(name, "candidate-retry")) candidate_retry();
     else if (!strcmp(name, "candidate-retry-limits")) candidate_retry_limits();
