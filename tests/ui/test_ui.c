@@ -18,7 +18,7 @@ static chart_t minute_sample, candles[3];
 static const char *stage_sample = "连续竞价", *source_sample = "腾讯";
 static board_power_t power = {.usb = true, .battery = true, .percent = 68};
 static bool power_valid = true, panel_on;
-static uint8_t panel_brightness;
+static uint8_t panel_brightness, first_lit_brightness;
 static unsigned saves;
 static void (*before_replace)(void), (*before_pf_replace)(void);
 static unsigned quote_reads, config_reads, portfolio_reads, revision_reads;
@@ -77,7 +77,11 @@ static void phone_mode(orientation_mode_t mode) {
     dash_config_get(&cfg);
 }
 void dash_board_orientation(key_edge_t e) { edge = e; }
-void dash_board_screen(bool on, uint8_t brightness) { panel_on = on; panel_brightness = on ? brightness : 0; }
+void dash_board_screen(bool on, uint8_t brightness) {
+    if (on && !panel_on) first_lit_brightness = brightness;
+    panel_on = on;
+    panel_brightness = on ? brightness : 0;
+}
 void dash_board_ui_idle(void) {
     host_ui_parked = !panel_on && board_power_saver_active(dash_power_save_mode(), power_valid, &power);
 }
@@ -170,10 +174,20 @@ static void power_cases(void) {
     tap_action("省电模式"); tap_action("关闭");
     power.usb = false; pump(800);
     CHECK(cfg.power_save == POWER_SAVE_OFF && panel_brightness == cfg.brightness);
+    /* Capture the first level sent to the panel, including changes saved by the phone while dark. */
+    power.usb = true;
+    key(INPUT_POWER);
+    cfg.power_save = POWER_SAVE_ON;
+    CHECK(dash_config_save(&cfg) == ESP_OK);
+    key(INPUT_POWER);
+    CHECK(panel_on && first_lit_brightness == 35);
+    key(INPUT_POWER);
+    CHECK(host_ui_parked);
     cfg.power_save = POWER_SAVE_AUTO; cfg.brightness = 12;
-    CHECK(dash_config_save(&cfg) == ESP_OK); pump(900);
-    CHECK(panel_brightness == 12);
-    puts("PASS automatic battery/USB brightness, forced saver, PWR wake from a parked GUI, lower saved brightness");
+    CHECK(dash_config_save(&cfg) == ESP_OK);
+    key(INPUT_POWER);
+    CHECK(panel_on && first_lit_brightness == 12 && panel_brightness == 12);
+    puts("PASS automatic battery/USB brightness, forced saver, PWR wake and first brightness after phone edits while dark");
 }
 
 static void clock_and_keys(const char *frames) {

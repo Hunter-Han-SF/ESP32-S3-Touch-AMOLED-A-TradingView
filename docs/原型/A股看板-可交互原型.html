@@ -1357,8 +1357,9 @@ html.embed-screen #asb-root .asb-screen{border-radius:0;}
   }
   function applyPreferences() {
     root.dataset.colorMode = prefs.color === '红涨绿跌' ? 'red-up' : 'green-up';
-    root.dataset.brightness = prefs.bright + '%'; root.dataset.dimClock = String(prefs.dim);
-    root.style.setProperty('--screen-light', String(prefs.bright < 65 ? .36 + .64 * prefs.bright / 65 : 1 + (prefs.bright - 65) / 350));
+    var brightness = prefs.power_save === '开启' ? Math.min(prefs.bright, 35) : prefs.bright;
+    root.dataset.brightness = brightness + '%'; root.dataset.dimClock = String(prefs.dim);
+    root.style.setProperty('--screen-light', String(brightness < 65 ? .36 + .64 * brightness / 65 : 1 + (brightness - 65) / 350));
   }
   function chooseSetting(i) {
     var id = S.menu, options = choicesFor(id);

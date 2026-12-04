@@ -2458,6 +2458,7 @@ static void set_power(bool on)
     u->touched = false;
     u->pending = false;
     u->block_touch = on;
+    if (on) sync_config();  /* Apply phone edits while the panel is still dark. */
     u->wake_edge = on && u->cfg.mode != MODE_FIXED;
     u->awake = on;
     u->active_tick = u->release_tick = lv_tick_get();
